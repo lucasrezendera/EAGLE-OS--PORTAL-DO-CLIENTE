@@ -1,213 +1,321 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
+  Activity,
+  BarChart3,
+  CircleDollarSign,
+  Compass,
   Download,
+  Eye,
+  FileBarChart2,
+  Flag,
   Info,
-  CheckCircle2,
-  Clock,
-  Lightbulb,
-  ArrowUpRight,
-  FileSpreadsheet,
+  Pencil,
+  Plus,
+  Target,
+  TrendingUp,
 } from 'lucide-react';
-import { usePortal } from '../../context/PortalContext';
-import {
-  MediaFrame,
-  MetricSummary,
-  ProgressBar,
-  Surface,
-} from '../../components/ui/DataDisplay';
-import { Button } from '../../components/ui/Button';
-import { SegmentedControl } from '../../components/ui/Input';
-import { PerformanceChart } from '../../components/ui/Charts';
-import { DataTable } from '../../components/ui/DataTable';
+import type { ChannelResult, MonthlyReportRecord } from '../../shared/types/domain';
 import {
   formatCurrencyBRL,
   formatDateFull,
-  formatDateTime,
   formatFileSize,
   formatNumberBR,
   formatPercent,
-} from '../../utils/formatters';
-import { downloadTextArtifact } from '../../utils/collections';
-import { ChannelResult, MonthlyReportRecord } from '../../types/portal';
+} from '../../shared/formatters';
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  MetricSummary,
+  PerformanceChart,
+  ProgressBar,
+  SegmentedControl,
+  Surface,
+  type TableColumn,
+} from '../../shared/ui';
+import { usePortalServices, useResultsModule, useSession } from '../../app/providers';
+import { ResultsEditorModal } from './components/ResultsEditorModal';
+import { NewReportModal } from './components/NewReportModal';
 
 export function ResultsPage() {
-  const { activeBrand, results, pushToast } = usePortal();
-  const [chartMetric, setChartMetric] = useState<'leads' | 'reach'>('leads');
-  const [originFilter, setOriginFilter] = useState<'all' | 'organic' | 'paid'>('all');
-  const [comparePrevious, setComparePrevious] = useState(true);
+  const { activeBrand } = useSession();
+  const { results, saveResults, addMonthlyReport } = useResultsModule();
+  const { clock, exportDocument } = usePortalServices();
 
-  const filteredChannels = results.channels.filter((ch) =>
+  const [metric, setMetric] = useState<'leads' | 'reach'>('leads');
+  const [originFilter, setOriginFilter] = useState<'all' | 'paid' | 'organic'>('all');
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+
+  const channels = (results?.channels ?? []).filter((ch) =>
     originFilter === 'all' ? true : ch.origin === originFilter,
   );
 
-  const handleDownloadReport = (report: MonthlyReportRecord) => {
-    const content = [
-      `EAGLE DIGITAL HOUSE — RELATÓRIO MENSAL FECHADO`,
-      `Cliente: ${activeBrand.name}`,
-      `Período: ${report.periodLabel}`,
-      `Fechamento oficial: ${formatDateFull(report.closedAt)}`,
-      ``,
-      `RESUMO EXECUTIVO`,
-      report.summary,
-      ``,
-      `DESTAQUES`,
-      ...report.highlights.map((h) => `- ${h}`),
-      ``,
-      `ANÁLISE DA AGÊNCIA`,
-      results.agencyAnalysis.summary,
-    ].join('\n');
-
-    downloadTextArtifact(
-      `EAGLE_Relatorio_${activeBrand.monogram}_${report.periodLabel.replace(/\s+/g, '_')}.txt`,
-      content,
-    );
-    pushToast({
-      tone: 'success',
-      title: `Relatório ${report.periodLabel} baixado`,
-      description: 'Arquivo fechado salvo no seu dispositivo.',
-    });
-  };
-
-  return (
-    <div className="space-y-8">
-      {/* Header with Clear Data Freshness */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+  const columns: TableColumn<ChannelResult>[] = [
+    {
+      key: 'channel',
+      label: 'Canal',
+      sortable: true,
+      sortValue: (row) => row.channel,
+      render: (row) => (
         <div>
-          <h1 className="text-[26px] font-semibold text-[#F2F4F7]">Resultados e relatórios</h1>
-          <p className="text-[14px] text-[#A3AEBA] mt-1">
-            Indicadores conectados aos objetivos comerciais de {activeBrand.name}.
+          <p className="font-semibold text-ink-strong">{row.channel}</p>
+          <p className="text-[12px] text-ink-secondary">
+            {row.origin === 'paid' ? 'Mídia paga' : 'Orgânico'}
           </p>
         </div>
-        <div className="text-[12px] text-[#A3AEBA] flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-          <span className="inline-flex items-center gap-1.5 text-[#E6E9ED]">
-            <Clock className="w-3.5 h-3.5 text-[#9FDCE6]" />
-            <span>Atualização contínua: {formatDateTime(results.lastUpdatedAt)}</span>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>Relatórios fechados disponíveis abaixo</span>
-        </div>
-      </div>
+      ),
+    },
+    {
+      key: 'impressions',
+      label: 'Alcance / Imp.',
+      align: 'right',
+      sortable: true,
+      sortValue: (row) => row.impressions,
+      render: (row) => <span className="tabular-nums">{formatNumberBR(row.impressions)}</span>,
+    },
+    {
+      key: 'leads',
+      label: 'Leads',
+      align: 'right',
+      sortable: true,
+      sortValue: (row) => row.leads,
+      render: (row) => (
+        <span className="font-semibold text-accent tabular-nums">{formatNumberBR(row.leads)}</span>
+      ),
+    },
+    {
+      key: 'conversion',
+      label: 'Conversão',
+      align: 'right',
+      sortable: true,
+      sortValue: (row) => row.conversionRate,
+      render: (row) => <span className="tabular-nums">{formatPercent(row.conversionRate)}</span>,
+    },
+    {
+      key: 'investment',
+      label: 'Investimento',
+      align: 'right',
+      sortable: true,
+      sortValue: (row) => row.investment ?? 0,
+      render: (row) => (
+        <span className="tabular-nums">
+          {row.investment ? formatCurrencyBRL(row.investment) : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'delta',
+      label: 'Variação',
+      align: 'right',
+      sortable: true,
+      sortValue: (row) => row.deltaPercent,
+      render: (row) => (
+        <span
+          className={`font-semibold tabular-nums ${
+            row.deltaPercent >= 0 ? 'text-status-success' : 'text-status-danger'
+          }`}
+        >
+          {formatPercent(row.deltaPercent, true)}
+        </span>
+      ),
+    },
+  ];
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <MetricSummary
-          featured
-          label="Leads qualificados (Nov fechado)"
-          value={formatNumberBR(results.kpis.qualifiedLeads.value)}
-          delta={{ text: formatPercent(results.kpis.qualifiedLeads.delta, true), positive: true }}
-          helper={`Meta do mês: ${formatNumberBR(results.kpis.qualifiedLeads.target)} leads`}
-        />
-        <MetricSummary
-          label="Alcance orgânico qualificado"
-          value={formatNumberBR(results.kpis.organicReach.value)}
-          delta={{ text: formatPercent(results.kpis.organicReach.delta, true), positive: true }}
-          helper="Sem investimento de mídia · Instagram e LinkedIn"
-        />
-        <MetricSummary
-          label="Investimento em mídia paga"
-          value={formatCurrencyBRL(results.kpis.paidInvestment.value)}
-          delta={{ text: `ROAS ${results.kpis.paidInvestment.roas.toFixed(1).replace('.', ',')}x`, positive: true }}
-          helper="Meta Ads + Google Search"
-        />
-        <MetricSummary
-          label="Custo médio por lead (CPL)"
-          value={formatCurrencyBRL(results.kpis.avgCpl.value)}
-          delta={{ text: formatPercent(results.kpis.avgCpl.delta, true), positive: true }}
-          helper="Redução frente ao mês anterior"
-        />
-      </div>
+  const handleDownloadReport = (report: MonthlyReportRecord) => {
+    exportDocument(
+      `Relatorio_${activeBrand.id}_${report.id}.txt`,
+      [
+        `Marca: ${activeBrand.name}`,
+        `Período: ${report.periodLabel}`,
+        `Fechado em: ${formatDateFull(report.closedAt)}`,
+        `Resumo: ${report.summary}`,
+        `Destaques: ${report.highlights.join(' | ')}`,
+      ].join('\n'),
+      'Relatório mensal',
+    );
+  };
 
-      {/* Main Chart + Agreed Goals */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <Surface className="xl:col-span-8 p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-[18px] font-semibold text-[#F2F4F7]">
-                Evolução de performance (*Dez parcial)
-              </h2>
-              <p className="text-[13px] text-[#A3AEBA]">
-                Comparação de períodos e visualização alternativa em tabela
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <SegmentedControl
-                ariaLabel="Selecionar métrica do gráfico"
-                value={chartMetric}
-                onChange={setChartMetric}
-                options={[
-                  { value: 'leads', label: 'Leads' },
-                  { value: 'reach', label: 'Alcance' },
-                ]}
-              />
-              <Button
-                variant={comparePrevious ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => setComparePrevious((p) => !p)}
-              >
-                {comparePrevious ? 'Comparativo ativo' : 'Comparar'}
-              </Button>
-            </div>
+  if (!results) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-[32px] sm:text-[38px] font-light text-ink-strong tracking-tight leading-none">
+            Resultados e relatórios
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setReportOpen(true)}
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              Novo relatório
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setEditorOpen(true)}
+              leftIcon={<Pencil className="w-3.5 h-3.5" />}
+            >
+              Configurar indicadores
+            </Button>
           </div>
+        </div>
 
-          <PerformanceChart
-            data={results.timeline}
-            metric={chartMetric}
-            showComparison={comparePrevious}
+        <Surface padding="lg">
+          <EmptyState
+            icon={<BarChart3 className="w-5 h-5" />}
+            title="Nenhum indicador registrado ainda"
+            description={`Configure os primeiros KPIs, metas do ciclo e relatórios mensais de ${activeBrand.name} para acompanhar a evolução em tempo real.`}
+            actionLabel="Configurar indicadores"
+            onAction={() => setEditorOpen(true)}
           />
         </Surface>
 
-        {/* Agreed Goals Progress */}
-        <Surface className="xl:col-span-4 p-6 space-y-4">
-          <h2 className="text-[18px] font-semibold text-[#F2F4F7]">Evolução das metas</h2>
-          <div className="space-y-4">
-            {results.goals.map((g) => (
-              <div key={g.id} className="space-y-1.5">
-                <div className="flex items-start justify-between gap-2 text-[13px]">
-                  <span className="text-[#E6E9ED] font-medium leading-snug">{g.label}</span>
-                  <span
-                    className={`text-[12px] shrink-0 font-medium ${
-                      g.status === 'achieved'
-                        ? 'text-emerald-300'
-                        : g.status === 'attention'
-                          ? 'text-amber-300'
-                          : 'text-[#9FDCE6]'
-                    }`}
-                  >
-                    {g.status === 'achieved'
-                      ? 'Atingida'
-                      : g.status === 'attention'
-                        ? 'Atenção'
-                        : 'No ritmo'}
-                  </span>
-                </div>
-                <ProgressBar
-                  value={g.unit === 'R$' ? Math.min(100, (g.target / Math.max(g.current, 1)) * 100) : (g.current / g.target) * 100}
-                  tone={g.status === 'achieved' ? 'success' : g.status === 'attention' ? 'warning' : 'cyan'}
-                />
-                <p className="text-[12px] text-[#A3AEBA] tabular-nums">
-                  {g.unit === 'R$'
-                    ? `Atual: R$ ${formatNumberBR(g.current)} · Meta: R$ ${formatNumberBR(g.target)}`
-                    : `Atual: ${formatNumberBR(g.current)} · Meta: ${formatNumberBR(g.target)} ${g.unit}`}
-                </p>
-              </div>
-            ))}
-          </div>
+        <ResultsEditorModal
+          open={editorOpen}
+          brandName={activeBrand.name}
+          initialResults={null}
+          onClose={() => setEditorOpen(false)}
+          onSave={saveResults}
+        />
+
+        <NewReportModal
+          open={reportOpen}
+          brandName={activeBrand.name}
+          todayIso={clock.todayIso()}
+          onClose={() => setReportOpen(false)}
+          onSubmit={addMonthlyReport}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-[32px] sm:text-[38px] font-light text-ink-strong tracking-tight leading-none">
+          Resultados e relatórios
+        </h1>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setReportOpen(true)}
+            leftIcon={<Plus className="w-4 h-4" />}
+          >
+            Novo relatório
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setEditorOpen(true)}
+            leftIcon={<Pencil className="w-3.5 h-3.5" />}
+          >
+            Editar indicadores
+          </Button>
+        </div>
+      </div>
+
+      {/* KPI Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        <Surface variant="accent" padding="lg">
+          <MetricSummary
+            accent
+            icon={<Target className="w-4 h-4" />}
+            label="Leads qualificados"
+            value={formatNumberBR(results.kpis.qualifiedLeads.value)}
+            delta={formatPercent(results.kpis.qualifiedLeads.delta, true)}
+            caption={`Meta mensal: ${formatNumberBR(results.kpis.qualifiedLeads.target)}`}
+          />
+        </Surface>
+        <Surface padding="lg">
+          <MetricSummary
+            icon={<Eye className="w-4 h-4" />}
+            label="Alcance orgânico"
+            value={formatNumberBR(results.kpis.organicReach.value)}
+            delta={formatPercent(results.kpis.organicReach.delta, true)}
+            caption="Contas alcançadas sem mídia"
+          />
+        </Surface>
+        <Surface padding="lg">
+          <MetricSummary
+            icon={<TrendingUp className="w-4 h-4" />}
+            label="Investimento em mídia"
+            value={formatCurrencyBRL(results.kpis.paidInvestment.value)}
+            delta={`ROAS ${results.kpis.paidInvestment.roas.toFixed(1).replace('.', ',')}x`}
+            caption="Meta Ads + Google"
+          />
+        </Surface>
+        <Surface padding="lg">
+          <MetricSummary
+            icon={<CircleDollarSign className="w-4 h-4" />}
+            label="CPL médio"
+            value={formatCurrencyBRL(results.kpis.avgCpl.value)}
+            delta={formatPercent(results.kpis.avgCpl.delta, true)}
+            deltaPositive={results.kpis.avgCpl.delta <= 0}
+            caption="Custo por lead qualificado"
+          />
         </Surface>
       </div>
 
-      {/* Organic vs Paid Media Table */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[19px] font-semibold text-[#F2F4F7]">
-              Resultados por canal (Orgânico vs. Mídia paga)
+      {/* Chart + Agency Analysis */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <Surface padding="lg" className="lg:col-span-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[17px] font-semibold text-ink-strong inline-flex items-center gap-2">
+              <Activity className="w-4 h-4 text-accent" />
+              <span>Evolução mensal</span>
             </h2>
-            <p className="text-[13px] text-[#A3AEBA]">
-              Separação transparente de investimento, alcance e custo por resultado
-            </p>
+            <SegmentedControl
+              ariaLabel="Métrica do gráfico"
+              value={metric}
+              onChange={setMetric}
+              options={[
+                { value: 'leads', label: 'Leads', icon: <Target className="w-3.5 h-3.5" /> },
+                { value: 'reach', label: 'Alcance total', icon: <Eye className="w-3.5 h-3.5" /> },
+              ]}
+            />
           </div>
+          {results.timeline.length > 0 ? (
+            <PerformanceChart data={results.timeline} metric={metric} showComparison />
+          ) : (
+            <p className="text-[13px] text-ink-secondary py-10 text-center">
+              Adicione pontos mensais em "Editar indicadores" para visualizar o gráfico evolutivo.
+            </p>
+          )}
+        </Surface>
+
+        <Surface padding="lg" className="lg:col-span-4 space-y-4">
+          <h2 className="text-[17px] font-semibold text-ink-strong inline-flex items-center gap-2">
+            <Compass className="w-4 h-4 text-accent" />
+            <span>Leitura da equipe EAGLE</span>
+          </h2>
+          <p className="text-[13px] text-ink-primary leading-relaxed">
+            {results.agencyAnalysis.summary}
+          </p>
+          {results.agencyAnalysis.nextActions.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+              <p className="text-[12px] font-semibold text-accent">Próximos passos</p>
+              <ul className="space-y-1.5 text-[13px] text-ink-secondary">
+                {results.agencyAnalysis.nextActions.map((act) => (
+                  <li key={act}>• {act}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Surface>
+      </div>
+
+      {/* Channel Breakdown Table */}
+      <Surface padding="none" className="overflow-hidden">
+        <div className="p-5 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[17px] font-semibold text-ink-strong inline-flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-accent" />
+            <span>Desempenho por canal</span>
+          </h2>
           <SegmentedControl
-            ariaLabel="Filtrar canais por origem"
+            ariaLabel="Filtrar origem dos canais"
             value={originFilter}
             onChange={setOriginFilter}
             options={[
@@ -217,196 +325,137 @@ export function ResultsPage() {
             ]}
           />
         </div>
-
-        <DataTable<ChannelResult>
-          rows={filteredChannels}
-          getRowKey={(r) => r.id}
-          columns={[
-            {
-              key: 'channel',
-              header: 'Canal / Frente',
-              render: (r) => (
-                <div>
-                  <p className="font-semibold text-[#F2F4F7]">{r.channel}</p>
-                  <p className="text-[12px] text-[#A3AEBA]">
-                    {r.origin === 'paid' ? 'Mídia paga' : 'Orgânico (sem verba de anúncio)'}
-                  </p>
-                </div>
-              ),
-            },
-            {
-              key: 'impressions',
-              header: 'Alcance / Impressões',
-              align: 'right',
-              render: (r) => formatNumberBR(r.impressions),
-            },
-            {
-              key: 'leads',
-              header: 'Leads',
-              align: 'right',
-              render: (r) => <span className="font-semibold text-[#F2F4F7]">{formatNumberBR(r.leads)}</span>,
-            },
-            {
-              key: 'investment',
-              header: 'Investimento',
-              align: 'right',
-              render: (r) =>
-                r.investment !== undefined ? (
-                  formatCurrencyBRL(r.investment)
-                ) : (
-                  <span className="text-[#A3AEBA]">Orgânico</span>
-                ),
-            },
-            {
-              key: 'cpl',
-              header: 'CPL',
-              align: 'right',
-              render: (r) =>
-                r.cpl !== undefined ? formatCurrencyBRL(r.cpl) : <span className="text-[#A3AEBA]">—</span>,
-            },
-            {
-              key: 'delta',
-              header: 'Vs. mês anterior',
-              align: 'right',
-              render: (r) => (
-                <span className={r.deltaPercent >= 0 ? 'text-emerald-300 font-medium' : 'text-amber-300'}>
-                  {formatPercent(r.deltaPercent, true)}
-                </span>
-              ),
-            },
-          ]}
+        <DataTable
+          rows={channels}
+          columns={columns}
+          rowKey={(row) => row.id}
+          caption="Desempenho por canal"
+          emptyState={
+            <div className="p-6 text-center text-[13px] text-ink-secondary">
+              Nenhum canal cadastrado neste filtro.
+            </div>
+          }
         />
-      </section>
+      </Surface>
 
-      {/* Agency Analysis + Top Content + Unavailable Metrics */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Surface className="lg:col-span-7 p-6 space-y-5">
-          <div className="flex items-center gap-2 text-[#9FDCE6]">
-            <Lightbulb className="w-4 h-4" />
-            <h2 className="text-[18px] font-semibold text-[#F2F4F7]">
-              Análise da agência, aprendizados e próximas ações
-            </h2>
-          </div>
-          <p className="text-[14px] text-[#E6E9ED] leading-relaxed">
-            {results.agencyAnalysis.summary}
-          </p>
-
-          <div className="grid sm:grid-cols-2 gap-5 pt-2 border-t border-white/[0.06]">
-            <div>
-              <h3 className="text-[13px] font-semibold text-[#F2F4F7] mb-2">
-                Principais aprendizados
-              </h3>
-              <ul className="space-y-2 text-[13px] text-[#A3AEBA] leading-relaxed">
-                {results.agencyAnalysis.learnings.map((l) => (
-                  <li key={l} className="flex items-start gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#9FDCE6] shrink-0 mt-1" />
-                    <span>{l}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3 className="text-[13px] font-semibold text-[#F2F4F7] mb-2">
-                Próximas ações acordadas
-              </h3>
-              <ul className="space-y-2 text-[13px] text-[#A3AEBA] leading-relaxed">
-                {results.agencyAnalysis.nextActions.map((a) => (
-                  <li key={a} className="flex items-start gap-2">
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[#9FDCE6] shrink-0 mt-1" />
-                    <span>{a}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          {/* Transparent Unavailable Data Block */}
-          <div className="p-4 rounded-[14px] bg-[#1C2129] border border-white/[0.06] space-y-2">
-            <p className="text-[13px] font-semibold text-[#E6E9ED] flex items-center gap-2">
-              <Info className="w-4 h-4 text-[#A3AEBA]" />
-              <span>Indicadores atualmente indisponíveis</span>
+      {/* Goals & Monthly Closed Reports */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <Surface padding="lg" className="space-y-4">
+          <h2 className="text-[17px] font-semibold text-ink-strong inline-flex items-center gap-2">
+            <Flag className="w-4 h-4 text-accent" />
+            <span>Metas do ciclo</span>
+          </h2>
+          {results.goals.length === 0 ? (
+            <p className="text-[13px] text-ink-secondary">
+              Nenhuma meta configurada. Clique em "Editar indicadores" para definir metas do ciclo.
             </p>
-            {results.unavailableMetrics.map((m) => (
-              <div key={m.name} className="text-[12px] text-[#A3AEBA]">
-                <strong className="text-[#E6E9ED] font-medium">{m.name}:</strong> {m.reason}
-              </div>
-            ))}
-          </div>
-        </Surface>
+          ) : (
+            <div className="space-y-4">
+              {results.goals.map((goal) => {
+                const pct = Math.min(
+                  100,
+                  Math.round((goal.current / Math.max(goal.target, 1)) * 100),
+                );
+                return (
+                  <ProgressBar
+                    key={goal.id}
+                    label={`${goal.label} (${formatNumberBR(goal.current)} / ${formatNumberBR(goal.target)} ${goal.unit})`}
+                    value={pct}
+                    showValue
+                    tone={
+                      goal.status === 'achieved'
+                        ? 'success'
+                        : goal.status === 'attention'
+                          ? 'warning'
+                          : 'accent'
+                    }
+                  />
+                );
+              })}
+            </div>
+          )}
 
-        <div className="lg:col-span-5 space-y-6">
-          {/* Top Performing Content */}
-          <Surface className="p-6 space-y-4">
-            <h2 className="text-[17px] font-semibold text-[#F2F4F7]">
-              Destaques de conteúdo e campanha
-            </h2>
-            <div className="space-y-3">
-              {results.topContent.map((tc) => (
+          {results.unavailableMetrics.length > 0 && (
+            <div className="pt-3 border-t border-white/[0.06] space-y-2">
+              {results.unavailableMetrics.map((item) => (
                 <div
-                  key={tc.id}
-                  className="flex items-center gap-3.5 p-3 rounded-[14px] bg-[#1C2129] border border-white/[0.05]"
+                  key={item.name}
+                  className="flex items-start gap-2 text-[12px] text-ink-secondary"
                 >
-                  <div className="w-16 h-14 rounded-[10px] overflow-hidden shrink-0">
-                    <MediaFrame
-                      src={tc.imageUrl}
-                      alt={tc.title}
-                      fallbackTitle={tc.channel}
-                      className="w-full h-full"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[12px] text-[#A3AEBA]">
-                      {tc.channel} · {tc.origin === 'paid' ? 'Mídia paga' : 'Orgânico'}
-                    </p>
-                    <p className="text-[14px] font-semibold text-[#F2F4F7] truncate">{tc.title}</p>
-                    <p className="text-[12px] text-[#9FDCE6] tabular-nums mt-0.5">
-                      {tc.metricLabel}: {tc.metricValue}
-                    </p>
-                  </div>
+                  <Info className="w-3.5 h-3.5 text-ink-secondary shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-ink-primary">{item.name}:</strong> {item.reason}
+                  </span>
                 </div>
               ))}
             </div>
-          </Surface>
+          )}
+        </Surface>
 
-          {/* Closed Monthly Reports Download */}
-          <Surface className="p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[17px] font-semibold text-[#F2F4F7]">
-                Relatórios mensais fechados
-              </h2>
-              <FileSpreadsheet className="w-4 h-4 text-[#9FDCE6]" aria-hidden="true" />
-            </div>
+        <Surface padding="lg" className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[17px] font-semibold text-ink-strong inline-flex items-center gap-2">
+              <FileBarChart2 className="w-4 h-4 text-accent" />
+              <span>Relatórios fechados</span>
+            </h2>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setReportOpen(true)}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+            >
+              Adicionar
+            </Button>
+          </div>
+          {results.reports.length === 0 ? (
+            <p className="text-[13px] text-ink-secondary">
+              Nenhum relatório mensal fechado publicado ainda.
+            </p>
+          ) : (
             <div className="space-y-3">
               {results.reports.map((rep) => (
                 <div
                   key={rep.id}
-                  className="p-4 rounded-[14px] bg-[#1C2129] border border-white/[0.06] space-y-2.5"
+                  className="p-4 rounded-2xl bg-elevated/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[14px] font-semibold text-[#F2F4F7]">
-                        Relatório {rep.periodLabel}
-                      </p>
-                      <p className="text-[12px] text-[#A3AEBA] tabular-nums">
-                        Fechado em {formatDateFull(rep.closedAt)} · {formatFileSize(rep.fileSizeBytes)}
-                      </p>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<Download className="w-3.5 h-3.5" />}
-                      onClick={() => handleDownloadReport(rep)}
-                    >
-                      Baixar
-                    </Button>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-semibold text-ink-strong">{rep.periodLabel}</p>
+                    <p className="text-[13px] text-ink-secondary mt-0.5">{rep.summary}</p>
+                    <p className="text-[11px] text-ink-secondary/80 mt-1">
+                      Fechado em {formatDateFull(rep.closedAt)} ·{' '}
+                      {formatFileSize(rep.fileSizeBytes)}
+                    </p>
                   </div>
-                  <p className="text-[13px] text-[#A3AEBA] leading-relaxed">{rep.summary}</p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleDownloadReport(rep)}
+                    leftIcon={<Download className="w-3.5 h-3.5" />}
+                  >
+                    Baixar resumo
+                  </Button>
                 </div>
               ))}
             </div>
-          </Surface>
-        </div>
+          )}
+        </Surface>
       </div>
+
+      <ResultsEditorModal
+        open={editorOpen}
+        brandName={activeBrand.name}
+        initialResults={results}
+        onClose={() => setEditorOpen(false)}
+        onSave={saveResults}
+      />
+
+      <NewReportModal
+        open={reportOpen}
+        brandName={activeBrand.name}
+        todayIso={clock.todayIso()}
+        onClose={() => setReportOpen(false)}
+        onSubmit={addMonthlyReport}
+      />
     </div>
   );
 }

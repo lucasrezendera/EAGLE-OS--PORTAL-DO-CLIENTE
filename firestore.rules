@@ -1,0 +1,810 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Phase 3: Global Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'lucas.tedx@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function memberPath(brandId, uid) {
+      return /databases/$(database)/documents/brands/$(brandId)/members/$(uid);
+    }
+
+    function isBrandMember(brandId) {
+      return isSignedIn() && exists(memberPath(brandId, request.auth.uid));
+    }
+
+    function getBrandRole(brandId) {
+      return get(memberPath(brandId, request.auth.uid)).data.role;
+    }
+
+    function isBrandAdmin(brandId) {
+      return isAdmin() || (isBrandMember(brandId) && getBrandRole(brandId) == 'admin');
+    }
+
+    function canApproveBrand(brandId) {
+      return isAdmin() || (isBrandMember(brandId) && getBrandRole(brandId) in ['admin', 'approver']);
+    }
+
+    function canViewFinancial(brandId) {
+      return isAdmin() || (isBrandMember(brandId) && getBrandRole(brandId) in ['admin', 'financial']);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isBoundedList(val, maxItems) {
+      return val is list && val.size() <= maxItems;
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Pillar 2 — Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'roleLabel', 'organization', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'roleLabel', 'organization', 'status', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isNonEmptyString(data.displayName, 120)
+        && isNonEmptyString(data.roleLabel, 80)
+        && data.organization in ['client', 'agency']
+        && data.status in ['active', 'invited']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'twoFactorEnabled', 'notificationPrefs', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'twoFactorEnabled', 'notificationPrefs', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isNonEmptyString(data.email, 200)
+        && data.phone is string && data.phone.size() <= 32
+        && data.twoFactorEnabled is bool
+        && data.notificationPrefs is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserBrandLink(data) {
+      return data.keys().hasAll(['userId', 'brandId', 'role', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'brandId', 'role', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidId(data.brandId)
+        && data.role in ['admin', 'approver', 'financial', 'viewer']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBrand(data, brandId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'segment', 'cnpj', 'monogram', 'planName', 'accountLead', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'segment', 'cnpj', 'monogram', 'planName', 'accountLead', 'createdAt', 'updatedAt'])
+        && data.id == brandId
+        && isValidId(data.ownerId)
+        && isNonEmptyString(data.name, 120)
+        && isNonEmptyString(data.segment, 120)
+        && data.cnpj is string && data.cnpj.size() <= 32
+        && isNonEmptyString(data.monogram, 4)
+        && isNonEmptyString(data.planName, 120)
+        && data.accountLead is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrandMember(data, brandId, memberId) {
+      return data.keys().hasAll(['userId', 'brandId', 'name', 'role', 'roleLabel', 'organization', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'brandId', 'name', 'role', 'roleLabel', 'organization', 'status', 'createdAt', 'updatedAt'])
+        && data.userId == memberId
+        && data.brandId == brandId
+        && isValidId(data.userId)
+        && isNonEmptyString(data.name, 120)
+        && data.role in ['admin', 'approver', 'financial', 'viewer']
+        && isNonEmptyString(data.roleLabel, 80)
+        && data.organization in ['client', 'agency']
+        && data.status in ['active', 'invited']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrandInvite(data, brandId) {
+      return data.keys().hasAll(['brandId', 'name', 'email', 'role', 'roleLabel', 'invitedBy', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['brandId', 'name', 'email', 'role', 'roleLabel', 'invitedBy', 'status', 'createdAt', 'updatedAt'])
+        && data.brandId == brandId
+        && isNonEmptyString(data.name, 120)
+        && isNonEmptyString(data.email, 200)
+        && data.role in ['admin', 'approver', 'financial', 'viewer']
+        && isNonEmptyString(data.roleLabel, 80)
+        && isValidId(data.invitedBy)
+        && data.status in ['pending', 'accepted', 'revoked']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, brandId, projectId) {
+      return data.keys().hasAll(['id', 'brandId', 'name', 'objective', 'scope', 'status', 'progress', 'startDate', 'dueDate', 'agencyOwner', 'clientOwner', 'stages', 'nextMilestone', 'deadlineChanges', 'clientRequirements', 'decisions', 'history', 'archived', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'name', 'objective', 'scope', 'status', 'progress', 'startDate', 'dueDate', 'agencyOwner', 'clientOwner', 'stages', 'nextMilestone', 'deadlineChanges', 'clientRequirements', 'decisions', 'history', 'archived', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == projectId
+        && data.brandId == brandId
+        && isNonEmptyString(data.name, 160)
+        && data.objective is string && data.objective.size() <= 1500
+        && isBoundedList(data.scope, 30)
+        && (data.scope.size() == 0 || data.scope[0] is string)
+        && data.status in ['in_production', 'in_review', 'waiting_client', 'completed', 'paused']
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && isNonEmptyString(data.startDate, 32)
+        && isNonEmptyString(data.dueDate, 32)
+        && data.agencyOwner is map
+        && data.clientOwner is map
+        && isBoundedList(data.stages, 30)
+        && data.nextMilestone is map
+        && isBoundedList(data.deadlineChanges, 50)
+        && isBoundedList(data.clientRequirements, 50)
+        && isBoundedList(data.decisions, 100)
+        && isBoundedList(data.history, 200)
+        && data.archived is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeliverable(data, brandId, deliverableId) {
+      return data.keys().hasAll(['id', 'brandId', 'projectId', 'projectName', 'title', 'objective', 'format', 'channel', 'campaign', 'status', 'reviewDeadline', 'currentVersion', 'versions', 'annotations', 'approvers', 'decisionHistory', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'projectId', 'projectName', 'title', 'objective', 'format', 'channel', 'campaign', 'status', 'reviewDeadline', 'currentVersion', 'versions', 'annotations', 'approvers', 'decisionHistory', 'publishedUrl', 'scheduledDate', 'scheduledTime', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == deliverableId
+        && data.brandId == brandId
+        && isValidId(data.projectId)
+        && isNonEmptyString(data.projectName, 160)
+        && isNonEmptyString(data.title, 160)
+        && data.objective is string && data.objective.size() <= 1500
+        && data.format in ['carousel', 'video', 'image', 'copy', 'document']
+        && data.channel in ['Instagram', 'LinkedIn', 'YouTube', 'Meta Ads', 'Site / Landing', 'E-mail']
+        && data.campaign is string && data.campaign.size() <= 120
+        && data.status in ['in_production', 'waiting_approval', 'adjustment_requested', 'approved', 'scheduled', 'published']
+        && isNonEmptyString(data.reviewDeadline, 32)
+        && data.currentVersion is number && data.currentVersion >= 1 && data.currentVersion <= 100
+        && isBoundedList(data.versions, 30)
+        && isBoundedList(data.annotations, 200)
+        && isBoundedList(data.approvers, 30)
+        && isBoundedList(data.decisionHistory, 100)
+        && isOptString(data, 'publishedUrl', 500)
+        && isOptString(data, 'scheduledDate', 32)
+        && isOptString(data, 'scheduledTime', 16)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarPub(data, brandId, pubId) {
+      return data.keys().hasAll(['id', 'brandId', 'projectId', 'title', 'campaign', 'channel', 'format', 'date', 'time', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'deliverableId', 'projectId', 'title', 'campaign', 'channel', 'format', 'date', 'time', 'status', 'caption', 'previewImageUrl', 'publishedUrl', 'rescheduleRequest', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == pubId
+        && data.brandId == brandId
+        && isValidId(data.projectId)
+        && isOptString(data, 'deliverableId', 128)
+        && isNonEmptyString(data.title, 160)
+        && data.campaign is string && data.campaign.size() <= 120
+        && data.channel in ['Instagram', 'LinkedIn', 'YouTube', 'Meta Ads', 'Site / Landing', 'E-mail']
+        && data.format in ['carousel', 'video', 'image', 'copy', 'document']
+        && isNonEmptyString(data.date, 32)
+        && isNonEmptyString(data.time, 16)
+        && data.status in ['in_production', 'waiting_approval', 'adjustment_requested', 'approved', 'scheduled', 'published']
+        && isOptString(data, 'caption', 2500)
+        && isOptString(data, 'previewImageUrl', 350000)
+        && isOptString(data, 'publishedUrl', 500)
+        && (!('rescheduleRequest' in data) || data.rescheduleRequest is map)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, brandId, threadId) {
+      return data.keys().hasAll(['id', 'brandId', 'category', 'title', 'ownerName', 'participantIds', 'status', 'outOfScope', 'pinned', 'archived', 'unreadCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'category', 'relatedId', 'relatedLabel', 'relatedProjectId', 'relatedDeliverableId', 'title', 'ownerName', 'participantIds', 'status', 'outOfScope', 'pinned', 'archived', 'unreadCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == threadId
+        && data.brandId == brandId
+        && data.category in ['project', 'deliverable', 'general', 'meeting']
+        && isOptString(data, 'relatedId', 128)
+        && isOptString(data, 'relatedLabel', 180)
+        && isOptString(data, 'relatedProjectId', 128)
+        && isOptString(data, 'relatedDeliverableId', 128)
+        && isNonEmptyString(data.title, 180)
+        && isNonEmptyString(data.ownerName, 120)
+        && isBoundedList(data.participantIds, 50)
+        && (data.participantIds.size() == 0 || data.participantIds[0] is string)
+        && data.status in ['received', 'in_progress', 'waiting_alignment', 'resolved']
+        && data.outOfScope is bool
+        && data.pinned is bool
+        && data.archived is bool
+        && data.unreadCount is number && data.unreadCount >= 0 && data.unreadCount <= 9999
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, brandId, threadId, messageId) {
+      return data.keys().hasAll(['id', 'threadId', 'brandId', 'authorId', 'authorName', 'authorOrg', 'text', 'pinned', 'edited', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'threadId', 'brandId', 'authorId', 'authorName', 'authorOrg', 'text', 'mentions', 'attachmentName', 'attachmentType', 'attachmentSize', 'attachmentPreviewUrl', 'audioDurationSec', 'replyTo', 'reactions', 'pinned', 'edited', 'createdAt', 'updatedAt'])
+        && data.id == messageId
+        && data.threadId == threadId
+        && data.brandId == brandId
+        && isValidId(data.authorId)
+        && isNonEmptyString(data.authorName, 120)
+        && data.authorOrg in ['client', 'agency']
+        && isNonEmptyString(data.text, 4000)
+        && (!('mentions' in data) || (isBoundedList(data.mentions, 20) && (data.mentions.size() == 0 || data.mentions[0] is string)))
+        && isOptString(data, 'attachmentName', 200)
+        && (!('attachmentType' in data) || data.attachmentType in ['pdf', 'image', 'audio', 'file'])
+        && isOptString(data, 'attachmentSize', 32)
+        && isOptString(data, 'attachmentPreviewUrl', 350000)
+        && (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 3600))
+        && (!('replyTo' in data) || data.replyTo is map)
+        && (!('reactions' in data) || isBoundedList(data.reactions, 30))
+        && data.pinned is bool
+        && data.edited is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data, brandId, invoiceId) {
+      return data.keys().hasAll(['id', 'brandId', 'number', 'projectName', 'period', 'periodLabel', 'description', 'installmentLabel', 'amount', 'dueDate', 'status', 'paymentMethods', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'number', 'projectName', 'period', 'periodLabel', 'description', 'installmentLabel', 'amount', 'dueDate', 'paidAt', 'status', 'paymentMethods', 'receipt', 'fiscalNote', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == invoiceId
+        && data.brandId == brandId
+        && isNonEmptyString(data.number, 64)
+        && isNonEmptyString(data.projectName, 160)
+        && isNonEmptyString(data.period, 16)
+        && isNonEmptyString(data.periodLabel, 64)
+        && data.description is string && data.description.size() <= 500
+        && data.installmentLabel is string && data.installmentLabel.size() <= 64
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && isNonEmptyString(data.dueDate, 32)
+        && isOptString(data, 'paidAt', 32)
+        && data.status in ['open', 'upcoming', 'overdue', 'awaiting_confirmation', 'paid']
+        && data.paymentMethods is map
+        && (!('receipt' in data) || data.receipt is map)
+        && (!('fiscalNote' in data) || data.fiscalNote is map)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContract(data, brandId, contractId) {
+      return data.keys().hasAll(['id', 'brandId', 'title', 'type', 'signedAt', 'validUntil', 'monthlyValue', 'fileSizeBytes', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'title', 'type', 'signedAt', 'validUntil', 'monthlyValue', 'fileSizeBytes', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == contractId
+        && data.brandId == brandId
+        && isNonEmptyString(data.title, 180)
+        && data.type in ['Contrato', 'Proposta aprovada', 'Aditivo de escopo']
+        && isNonEmptyString(data.signedAt, 32)
+        && isNonEmptyString(data.validUntil, 32)
+        && data.monthlyValue is number && data.monthlyValue >= 0
+        && data.fileSizeBytes is number && data.fileSizeBytes >= 0
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFile(data, brandId, fileId) {
+      return data.keys().hasAll(['id', 'brandId', 'projectId', 'projectName', 'name', 'category', 'fileType', 'sizeBytes', 'version', 'isCurrentValid', 'period', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'projectId', 'projectName', 'name', 'category', 'fileType', 'sizeBytes', 'version', 'isCurrentValid', 'approvedBy', 'period', 'previewUrl', 'previousVersions', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == fileId
+        && data.brandId == brandId
+        && data.projectId is string && data.projectId.size() <= 128
+        && data.projectName is string && data.projectName.size() <= 160
+        && isNonEmptyString(data.name, 200)
+        && data.category in ['Marca', 'Entregas finais', 'Relatórios', 'Contratos', 'Documentos']
+        && data.fileType in ['PDF', 'JPG', 'MP4', 'PNG', 'SVG', 'DOCX']
+        && data.sizeBytes is number && data.sizeBytes >= 0
+        && isNonEmptyString(data.version, 32)
+        && data.isCurrentValid is bool
+        && isOptString(data, 'approvedBy', 120)
+        && isNonEmptyString(data.period, 16)
+        && isOptString(data, 'previewUrl', 350000)
+        && (!('previousVersions' in data) || isBoundedList(data.previousVersions, 30))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResults(data, brandId) {
+      return data.keys().hasAll(['brandId', 'periodLabel', 'kpis', 'timeline', 'channels', 'goals', 'topContent', 'agencyAnalysis', 'unavailableMetrics', 'reports', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['brandId', 'periodLabel', 'kpis', 'timeline', 'channels', 'goals', 'topContent', 'agencyAnalysis', 'unavailableMetrics', 'reports', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.brandId == brandId
+        && isNonEmptyString(data.periodLabel, 80)
+        && data.kpis is map
+        && isBoundedList(data.timeline, 24)
+        && isBoundedList(data.channels, 30)
+        && isBoundedList(data.goals, 30)
+        && isBoundedList(data.topContent, 30)
+        && data.agencyAnalysis is map
+        && isBoundedList(data.unavailableMetrics, 20)
+        && isBoundedList(data.reports, 60)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, brandId, notifId) {
+      return data.keys().hasAll(['id', 'brandId', 'category', 'title', 'description', 'read', 'requiresAction', 'groupKey', 'targetSection', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brandId', 'category', 'title', 'description', 'read', 'requiresAction', 'groupKey', 'targetSection', 'targetItemId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == notifId
+        && data.brandId == brandId
+        && data.category in ['approval', 'project_status', 'comment', 'new_version', 'deadline', 'report', 'financial']
+        && isNonEmptyString(data.title, 180)
+        && data.description is string && data.description.size() <= 500
+        && data.read is bool
+        && data.requiresAction is bool
+        && isNonEmptyString(data.groupKey, 120)
+        && data.targetSection in ['overview', 'projects', 'approvals', 'calendar', 'results', 'conversations', 'financial', 'files', 'settings', 'catalog']
+        && isOptString(data, 'targetItemId', 128)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Public User Profiles (No PII, single-doc get only for own profile or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(userId) && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserPublic(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'roleLabel', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      // Pillar 6: PII-Isolated Private Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isSignedIn() && isValidId(userId) && docId == 'info' && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(userId) && docId == 'info'
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'twoFactorEnabled', 'notificationPrefs', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+    }
+
+    // Pillar 8: User-scoped Brand Discovery Index
+    match /userBrands/{linkId} {
+      allow get: if isValidId(linkId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(linkId)
+        && isValidUserBrandLink(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().userId == request.auth.uid
+            && incoming().role == 'admin'
+            && existsAfter(/databases/$(database)/documents/brands/$(incoming().brandId))
+            && getAfter(/databases/$(database)/documents/brands/$(incoming().brandId)).data.ownerId == request.auth.uid
+          ) ||
+          isBrandAdmin(incoming().brandId)
+        );
+      allow update: if isSignedIn() && isValidId(linkId)
+        && isValidUserBrandLink(incoming())
+        && incoming().userId == existing().userId
+        && incoming().brandId == existing().brandId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (isBrandAdmin(existing().brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['role']))
+        );
+      allow delete: if isSignedIn() && isValidId(linkId)
+        && (isAdmin() || isBrandAdmin(existing().brandId));
+    }
+
+    // Client Brands & All Operational Subcollections
+    match /brands/{brandId} {
+      allow get: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(brandId)
+        && isValidBrand(incoming(), brandId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        // Pillar 7: Atomicity guarantee — creator must also write their own admin member record
+        && existsAfter(memberPath(brandId, request.auth.uid))
+        && getAfter(memberPath(brandId, request.auth.uid)).data.role == 'admin';
+      allow update: if isSignedIn() && isValidId(brandId)
+        && isValidBrand(incoming(), brandId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isBrandAdmin(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'segment', 'cnpj', 'monogram', 'planName', 'accountLead', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isValidId(brandId) && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      // Master Gate Members Subcollection
+      match /members/{memberId} {
+        allow get: if isValidId(brandId) && isValidId(memberId) && (isAdmin() || isBrandMember(brandId));
+        allow list: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(memberId)
+          && isValidBrandMember(incoming(), brandId, memberId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            isBrandAdmin(brandId) ||
+            (
+              memberId == request.auth.uid
+              && incoming().role == 'admin'
+              && existsAfter(/databases/$(database)/documents/brands/$(brandId))
+              && getAfter(/databases/$(database)/documents/brands/$(brandId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(memberId)
+          && isValidBrandMember(incoming(), brandId, memberId)
+          && incoming().userId == existing().userId
+          && incoming().brandId == existing().brandId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isBrandAdmin(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'roleLabel', 'organization', 'status', 'updatedAt'])) ||
+            (isOwner(memberId) && isBrandMember(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roleLabel', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(memberId)
+          && (isAdmin() || (isBrandAdmin(brandId) && memberId != request.auth.uid));
+      }
+
+      // Admin-only Team Invites (Contains PII email)
+      match /invites/{inviteId} {
+        allow get: if isValidId(brandId) && isValidId(inviteId) && isBrandAdmin(brandId);
+        allow list: if isValidId(brandId) && isBrandAdmin(brandId);
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(inviteId)
+          && isValidBrandInvite(incoming(), brandId)
+          && incoming().invitedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBrandAdmin(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(inviteId)
+          && isValidBrandInvite(incoming(), brandId)
+          && incoming().brandId == existing().brandId
+          && incoming().invitedBy == existing().invitedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isBrandAdmin(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'roleLabel', 'status', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(inviteId) && isBrandAdmin(brandId);
+      }
+
+      // Projects
+      match /projects/{projectId} {
+        allow get: if isValidId(brandId) && isValidId(projectId) && (isAdmin() || isBrandMember(brandId));
+        allow list: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(projectId)
+          && isValidProject(incoming(), brandId, projectId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canApproveBrand(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(projectId)
+          && isValidProject(incoming(), brandId, projectId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isBrandAdmin(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'objective', 'scope', 'status', 'progress', 'startDate', 'dueDate', 'agencyOwner', 'clientOwner', 'stages', 'nextMilestone', 'deadlineChanges', 'clientRequirements', 'decisions', 'history', 'archived', 'updatedAt'])) ||
+            (canApproveBrand(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['clientRequirements', 'decisions', 'history', 'stages', 'progress', 'status', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(projectId) && isBrandAdmin(brandId);
+      }
+
+      // Deliverables & Approvals
+      match /deliverables/{deliverableId} {
+        allow get: if isValidId(brandId) && isValidId(deliverableId) && (isAdmin() || isBrandMember(brandId));
+        allow list: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(deliverableId)
+          && isValidDeliverable(incoming(), brandId, deliverableId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canApproveBrand(brandId)
+          && exists(/databases/$(database)/documents/brands/$(brandId)/projects/$(incoming().projectId));
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(deliverableId)
+          && isValidDeliverable(incoming(), brandId, deliverableId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().projectId == existing().projectId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              existing().status != 'published'
+              && (
+                (isBrandAdmin(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'objective', 'channel', 'campaign', 'status', 'reviewDeadline', 'currentVersion', 'versions', 'annotations', 'approvers', 'decisionHistory', 'publishedUrl', 'scheduledDate', 'scheduledTime', 'updatedAt'])) ||
+                (canApproveBrand(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentVersion', 'versions', 'annotations', 'approvers', 'decisionHistory', 'updatedAt'])) ||
+                (isBrandMember(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['annotations', 'updatedAt']))
+              )
+            )
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(deliverableId) && isBrandAdmin(brandId);
+      }
+
+      // Editorial Calendar Publications
+      match /calendar/{publicationId} {
+        allow get: if isValidId(brandId) && isValidId(publicationId) && (isAdmin() || isBrandMember(brandId));
+        allow list: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(publicationId)
+          && isValidCalendarPub(incoming(), brandId, publicationId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canApproveBrand(brandId)
+          && exists(/databases/$(database)/documents/brands/$(brandId)/projects/$(incoming().projectId));
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(publicationId)
+          && isValidCalendarPub(incoming(), brandId, publicationId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isBrandAdmin(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['deliverableId', 'projectId', 'title', 'campaign', 'channel', 'format', 'date', 'time', 'status', 'caption', 'previewImageUrl', 'publishedUrl', 'rescheduleRequest', 'updatedAt'])) ||
+            (canApproveBrand(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'date', 'time', 'rescheduleRequest', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(publicationId) && isBrandAdmin(brandId);
+      }
+
+      // Conversations & Real-Time Messages Subcollection
+      match /conversations/{threadId} {
+        allow get: if isValidId(brandId) && isValidId(threadId) && (isAdmin() || isBrandMember(brandId));
+        allow list: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(threadId)
+          && isValidConversation(incoming(), brandId, threadId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canApproveBrand(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(threadId)
+          && isValidConversation(incoming(), brandId, threadId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (canApproveBrand(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'ownerName', 'status', 'outOfScope', 'relatedId', 'relatedLabel', 'relatedProjectId', 'relatedDeliverableId', 'participantIds', 'pinned', 'archived', 'unreadCount', 'updatedAt'])) ||
+            (isBrandMember(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(threadId) && canApproveBrand(brandId);
+
+        match /messages/{messageId} {
+          allow get: if isValidId(brandId) && isValidId(threadId) && isValidId(messageId) && (isAdmin() || isBrandMember(brandId));
+          allow list: if isValidId(brandId) && isValidId(threadId) && (isAdmin() || isBrandMember(brandId));
+          allow create: if isSignedIn() && isValidId(brandId) && isValidId(threadId) && isValidId(messageId)
+            && isValidMessage(incoming(), brandId, threadId, messageId)
+            && incoming().authorId == request.auth.uid
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && isBrandMember(brandId)
+            && existsAfter(/databases/$(database)/documents/brands/$(brandId)/conversations/$(threadId));
+          allow update: if isSignedIn() && isValidId(brandId) && isValidId(threadId) && isValidId(messageId)
+            && isValidMessage(incoming(), brandId, threadId, messageId)
+            && incoming().id == existing().id
+            && incoming().threadId == existing().threadId
+            && incoming().brandId == existing().brandId
+            && incoming().authorId == existing().authorId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              isAdmin() ||
+              (existing().authorId == request.auth.uid && isBrandMember(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'mentions', 'edited', 'updatedAt'])) ||
+              (isBrandMember(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'pinned', 'updatedAt']))
+            );
+          allow delete: if isSignedIn() && isValidId(brandId) && isValidId(threadId) && isValidId(messageId)
+            && (isAdmin() || (isBrandMember(brandId) && existing().authorId == request.auth.uid));
+        }
+      }
+
+      // Financial Invoices (Strict Admin / Financial RBAC + Terminal Paid Lock)
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(brandId) && isValidId(invoiceId) && canViewFinancial(brandId);
+        allow list: if isValidId(brandId) && canViewFinancial(brandId);
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(invoiceId)
+          && isValidInvoice(incoming(), brandId, invoiceId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canViewFinancial(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(invoiceId)
+          && isValidInvoice(incoming(), brandId, invoiceId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              existing().status != 'paid'
+              && canViewFinancial(brandId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAt', 'receipt', 'fiscalNote', 'dueDate', 'amount', 'description', 'paymentMethods', 'updatedAt'])
+            )
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(invoiceId)
+          && (isAdmin() || (isBrandAdmin(brandId) && existing().status != 'paid'));
+      }
+
+      // Commercial Contracts (Strict Admin / Financial RBAC)
+      match /contracts/{contractId} {
+        allow get: if isValidId(brandId) && isValidId(contractId) && canViewFinancial(brandId);
+        allow list: if isValidId(brandId) && canViewFinancial(brandId);
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(contractId)
+          && isValidContract(incoming(), brandId, contractId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canViewFinancial(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(contractId)
+          && isValidContract(incoming(), brandId, contractId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (canViewFinancial(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'signedAt', 'validUntil', 'monthlyValue', 'fileSizeBytes', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(contractId) && isBrandAdmin(brandId);
+      }
+
+      // Brand Archive Files
+      match /files/{fileId} {
+        allow get: if isValidId(brandId) && isValidId(fileId) && (isAdmin() || isBrandMember(brandId));
+        allow list: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(fileId)
+          && isValidFile(incoming(), brandId, fileId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBrandMember(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(fileId)
+          && isValidFile(incoming(), brandId, fileId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (canApproveBrand(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'version', 'isCurrentValid', 'approvedBy', 'previousVersions', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(fileId)
+          && (isAdmin() || isBrandAdmin(brandId) || (isBrandMember(brandId) && existing().createdBy == request.auth.uid));
+      }
+
+      // Performance Results & Reports
+      match /results/{resultId} {
+        allow get: if isValidId(brandId) && isValidId(resultId) && (isAdmin() || isBrandMember(brandId));
+        allow list: if isValidId(brandId) && (isAdmin() || isBrandMember(brandId));
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(resultId)
+          && isValidResults(incoming(), brandId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBrandAdmin(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(resultId)
+          && isValidResults(incoming(), brandId)
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isBrandAdmin(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['periodLabel', 'kpis', 'timeline', 'channels', 'goals', 'topContent', 'agencyAnalysis', 'unavailableMetrics', 'reports', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(resultId) && isBrandAdmin(brandId);
+      }
+
+      // Notifications (Financial alerts isolated from non-financial roles)
+      match /notifications/{notificationId} {
+        allow get: if isValidId(brandId) && isValidId(notificationId) && (
+          isAdmin() ||
+          canViewFinancial(brandId) ||
+          (isBrandMember(brandId) && existing().category != 'financial')
+        );
+        allow list: if isValidId(brandId) && (
+          isAdmin() ||
+          canViewFinancial(brandId) ||
+          (isBrandMember(brandId) && existing().category != 'financial')
+        );
+        allow create: if isSignedIn() && isValidId(brandId) && isValidId(notificationId)
+          && isValidNotification(incoming(), brandId, notificationId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBrandMember(brandId);
+        allow update: if isSignedIn() && isValidId(brandId) && isValidId(notificationId)
+          && isValidNotification(incoming(), brandId, notificationId)
+          && incoming().id == existing().id
+          && incoming().brandId == existing().brandId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isBrandMember(brandId) && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(brandId) && isValidId(notificationId)
+          && (isAdmin() || isBrandAdmin(brandId));
+      }
+    }
+  }
+}

@@ -1,215 +1,293 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { CheckSquare, ArrowRight, Film, Images, FileText, Image as ImageIcon } from 'lucide-react';
-import { usePortal } from '../../context/PortalContext';
-import { DeliverableFormat } from '../../types/portal';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CheckSquare,
+  FileText,
+  Film,
+  Image,
+  Images,
+  Plus,
+} from 'lucide-react';
+import type { DeliverableFormat } from '../../shared/types/domain';
+import { formatDateShort } from '../../shared/formatters';
+import { searchItems } from '../../shared/utils/collections';
+import {
+  EmptyState,
+  SearchInput,
+  SegmentedControl,
+  StatusIndicator,
+} from '../../shared/ui';
+import { useApprovalsModule, useNavigation } from '../../app/providers';
+import { getDeliverableStatusDescriptor } from './status';
 import { ApprovalStudio } from './ApprovalStudio';
-import { EmptyState, MediaFrame, StatusLabel, Surface } from '../../components/ui/DataDisplay';
-import { Button } from '../../components/ui/Button';
-import { SearchInput, SegmentedControl } from '../../components/ui/Input';
-import { formatDateShort } from '../../utils/formatters';
-import { searchItems } from '../../utils/collections';
+import { NewDeliverableModal } from './components/NewDeliverableModal';
 
-function FormatIcon({ format }: { format: DeliverableFormat }) {
-  switch (format) {
-    case 'carousel':
-      return <Images className="w-3.5 h-3.5" aria-hidden="true" />;
-    case 'video':
-      return <Film className="w-3.5 h-3.5" aria-hidden="true" />;
-    case 'image':
-      return <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />;
-    default:
-      return <FileText className="w-3.5 h-3.5" aria-hidden="true" />;
+type ApprovalQueueFilter = 'waiting_approval' | 'adjustment_requested' | 'completed' | 'all';
+
+function getFormatBadge(format: DeliverableFormat, slidesCount: number) {
+  if (format === 'video') {
+    return { icon: <Film className="w-3.5 h-3.5" />, label: 'Vídeo' };
   }
+  if (format === 'carousel') {
+    return {
+      icon: <Images className="w-3.5 h-3.5" />,
+      label: `${slidesCount} ${slidesCount === 1 ? 'tela' : 'telas'}`,
+    };
+  }
+  if (format === 'document' || format === 'copy') {
+    return { icon: <FileText className="w-3.5 h-3.5" />, label: 'Editorial' };
+  }
+  return { icon: <Image className="w-3.5 h-3.5" />, label: 'Imagem' };
 }
 
 export function ApprovalsPage() {
-  const { deliverables, focusedItemId, clearFocusedItem } = usePortal();
+  const { deliverables, counts } = useApprovalsModule();
+  const { focusedItemId, clearFocusedItem, navigateTo } = useNavigation();
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'all'>('pending');
+  const [filter, setFilter] = useState<ApprovalQueueFilter>('waiting_approval');
   const [query, setQuery] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
 
   useEffect(() => {
-    if (focusedItemId) {
-      const exists = deliverables.some((d) => d.id === focusedItemId);
-      if (exists) setSelectedId(focusedItemId);
+    if (focusedItemId && deliverables.some((d) => d.id === focusedItemId)) {
+      setSelectedId(focusedItemId);
       clearFocusedItem();
     }
   }, [focusedItemId, deliverables, clearFocusedItem]);
 
-  const selectedDeliverable = useMemo(
+  const activeDeliverable = useMemo(
     () => deliverables.find((d) => d.id === selectedId) ?? null,
     [deliverables, selectedId],
   );
 
+  const approvedItems = useMemo(
+    () =>
+      deliverables.filter(
+        (item) =>
+          item.status === 'approved' ||
+          item.status === 'scheduled' ||
+          item.status === 'published',
+      ),
+    [deliverables],
+  );
+
   const filtered = useMemo(() => {
-    const byStatus = deliverables.filter((d) => {
-      if (statusFilter === 'pending') {
-        return d.status === 'waiting_approval' || d.status === 'adjustment_requested';
-      }
-      if (statusFilter === 'approved') {
-        return d.status === 'approved' || d.status === 'scheduled' || d.status === 'published';
+    const byStatus = deliverables.filter((item) => {
+      if (filter === 'waiting_approval') return item.status === 'waiting_approval';
+      if (filter === 'adjustment_requested') return item.status === 'adjustment_requested';
+      if (filter === 'completed') {
+        return (
+          item.status === 'approved' ||
+          item.status === 'scheduled' ||
+          item.status === 'published'
+        );
       }
       return true;
     });
-    return searchItems(byStatus, query, (d) => [d.title, d.projectName, d.channel, d.campaign]);
-  }, [deliverables, statusFilter, query]);
 
-  if (selectedDeliverable) {
+    return searchItems(byStatus, query, (d) => [d.title, d.campaign, d.projectName, d.channel]);
+  }, [deliverables, filter, query]);
+
+  if (activeDeliverable) {
     return (
       <ApprovalStudio
-        deliverable={selectedDeliverable}
+        deliverable={activeDeliverable}
         onBack={() => setSelectedId(null)}
       />
     );
   }
 
-  const pendingCount = deliverables.filter(
-    (d) => d.status === 'waiting_approval' || d.status === 'adjustment_requested',
-  ).length;
-  const approvedCount = deliverables.filter(
-    (d) => d.status === 'approved' || d.status === 'scheduled' || d.status === 'published',
-  ).length;
-
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[26px] font-semibold text-[#F2F4F7]">Entregas e aprovações</h1>
-        <p className="text-[14px] text-[#A3AEBA] mt-1">
-          Revise imagens, carrosséis, vídeos e textos, marque pontos de ajuste e acompanhe cada versão.
-        </p>
-      </div>
+      {/* Clean Editorial Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-[32px] sm:text-[38px] font-light text-ink-strong tracking-tight leading-none">
+          Entregas
+        </h1>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedControl
-          ariaLabel="Filtrar entregas"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            { value: 'pending', label: 'Fila de avaliação', count: pendingCount },
-            { value: 'approved', label: 'Aprovadas e publicadas', count: approvedCount },
-            { value: 'all', label: 'Todas', count: deliverables.length },
-          ]}
-        />
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="Buscar por peça, canal ou campanha..."
-          className="sm:w-80"
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedControl
+            ariaLabel="Filtrar entregas por fila"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'waiting_approval', label: 'Aguardando', count: counts.waitingApproval },
+              { value: 'adjustment_requested', label: 'Em ajuste', count: counts.inAgencyAdjustment },
+              { value: 'completed', label: 'Aprovadas', count: counts.approvedOrScheduledOrPublished },
+              { value: 'all', label: 'Todas', count: counts.total },
+            ]}
+          />
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Buscar peça..."
+            ariaLabel="Buscar entregas"
+            className="w-full sm:w-52"
+          />
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="h-10 px-5 rounded-full bg-accent hover:bg-accent-hover text-ink-on-accent text-[13.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nova entrega</span>
+          </button>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={<CheckSquare className="w-5 h-5" />}
           title={
-            statusFilter === 'pending'
-              ? 'Fila de avaliação zerada'
-              : 'Nenhuma entrega corresponde à busca'
+            deliverables.length === 0
+              ? 'Nenhuma entrega criada ainda'
+              : 'Nenhum material nesta fila'
           }
           description={
-            statusFilter === 'pending'
-              ? 'Todas as entregas pendentes já foram avaliadas. Materiais aprovados permanecem disponíveis no acervo.'
-              : 'Limpe os filtros para visualizar todas as entregas da sua marca.'
+            deliverables.length === 0
+              ? 'Publique a primeira peça criativa, vídeo ou documento para iniciar o fluxo de aprovação.'
+              : 'Altere o filtro acima para consultar peças em ajuste ou materiais já aprovados.'
           }
-          actionLabel="Ver todas as entregas"
-          onAction={() => {
-            setStatusFilter('all');
-            setQuery('');
-          }}
+          actionLabel={deliverables.length === 0 ? 'Nova entrega' : 'Ver todas as entregas'}
+          onAction={
+            deliverables.length === 0
+              ? () => setCreateOpen(true)
+              : () => {
+                  setFilter('all');
+                  setQuery('');
+                }
+          }
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {filtered.map((del) => {
-            const currentVer =
-              del.versions.find((v) => v.versionNumber === del.currentVersion) ??
-              del.versions[del.versions.length - 1];
-            const thumb = currentVer?.slides[0]?.imageUrl;
-            const approvedCountByApprovers = del.approvers.filter(
-              (a) => a.status === 'approved',
-            ).length;
+          {filtered.map((item) => {
+            const latestVersion = item.versions[item.versions.length - 1];
+            const thumb = latestVersion?.slides[0]?.imageUrl;
+            const badge = getFormatBadge(item.format, latestVersion?.slides.length ?? 1);
+            const approvedCount = item.approvers.filter((a) => a.status === 'approved').length;
 
             return (
-              <Surface
-                key={del.id}
-                className="overflow-hidden flex flex-col justify-between hover:border-white/[0.15] transition-colors"
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSelectedId(item.id)}
+                className="media-dark-surface group relative aspect-[4/3] rounded-[28px] overflow-hidden bg-surface border border-white/[0.08] hover:border-accent/45 text-left transition-all flex flex-col justify-between p-5 cursor-pointer"
               >
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(del.id)}
-                    className="block w-full aspect-[16/10] bg-[#1C2129] overflow-hidden relative text-left"
-                  >
-                    <MediaFrame
-                      src={thumb}
-                      alt={del.title}
-                      fallbackTitle={del.title}
-                      className="w-full h-full hover:scale-[1.02] transition-transform duration-300"
-                    />
-                    <div className="absolute top-3 left-3 px-2.5 py-1 rounded-[10px] eagle-glass border border-white/[0.1] text-[12px] text-[#F2F4F7] inline-flex items-center gap-1.5">
-                      <FormatIcon format={del.format} />
-                      <span>
-                        {del.format === 'carousel'
-                          ? `Carrossel (${currentVer.slides.length})`
-                          : del.format === 'video'
-                            ? 'Vídeo'
-                            : del.format === 'document'
-                              ? 'Documento'
-                              : 'Imagem'}
-                      </span>
-                    </div>
-                    <span className="absolute top-3 right-3 px-2 py-1 rounded-[10px] bg-black/70 text-[11px] font-mono text-[#E6E9ED]">
-                      v{del.currentVersion}
+                {thumb ? (
+                  <img
+                    src={thumb}
+                    alt={item.title}
+                    className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                  />
+                ) : (
+                  <div className="absolute inset-0 bg-gradient-to-br from-elevated via-surface to-canvas" />
+                )}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-b from-canvas/45 via-canvas/15 to-canvas/95"
+                />
+
+                {/* Top Overlay Bar */}
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-canvas/70 backdrop-blur-md border border-white/[0.1] text-[12px] text-ink-strong">
+                      {badge.icon}
+                      <span>{badge.label}</span>
                     </span>
-                  </button>
-
-                  <div className="p-5 space-y-2.5">
-                    <div className="flex items-center gap-2 text-[12px] text-[#A3AEBA]">
-                      <span>{del.channel}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{del.campaign}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">Prazo {formatDateShort(del.reviewDeadline)}</span>
-                    </div>
-
-                    <h2 className="text-[16px] font-semibold text-[#F2F4F7] leading-snug">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(del.id)}
-                        className="text-left hover:text-[#9FDCE6] transition-colors"
-                      >
-                        {del.title}
-                      </button>
-                    </h2>
-
-                    <div className="pt-1 flex items-center justify-between gap-2">
-                      <StatusLabel status={del.status} short />
-                      {del.approvers.length > 1 && (
-                        <span className="text-[12px] text-[#A3AEBA] tabular-nums">
-                          {approvedCountByApprovers}/{del.approvers.length} aprovadores
-                        </span>
-                      )}
-                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-canvas/70 backdrop-blur-md border border-white/[0.1] text-[12px] font-medium text-ink-strong tabular-nums">
+                      v{item.currentVersion}
+                    </span>
                   </div>
+
+                  <span className="w-10 h-10 rounded-full bg-contrast text-ink-on-accent group-hover:opacity-90 inline-flex items-center justify-center transition-opacity shrink-0">
+                    <ArrowUpRight className="w-4 h-4" />
+                  </span>
                 </div>
 
-                <div className="px-5 py-3.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                  <span className="text-[12px] text-[#A3AEBA] truncate">{del.projectName}</span>
-                  <Button
-                    variant={
-                      del.status === 'waiting_approval' ? 'primary' : 'secondary'
-                    }
-                    size="sm"
-                    rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
-                    onClick={() => setSelectedId(del.id)}
-                  >
-                    {del.status === 'waiting_approval' ? 'Avaliar peça' : 'Abrir estúdio'}
-                  </Button>
+                {/* Bottom Metadata Overlay */}
+                <div className="relative z-10 space-y-2">
+                  <div className="flex items-center justify-between text-[12px] text-ink-primary/85">
+                    <span>
+                      {item.channel} · {formatDateShort(item.reviewDeadline)}
+                    </span>
+                    {item.approvers.length > 0 && (
+                      <span className="tabular-nums text-ink-secondary">
+                        {approvedCount}/{item.approvers.length}
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="text-[17px] font-medium text-ink-strong leading-snug line-clamp-2">
+                    {item.title}
+                  </h2>
+                  <StatusIndicator
+                    descriptor={{
+                      ...getDeliverableStatusDescriptor(item.status),
+                      label:
+                        item.status === 'waiting_approval'
+                          ? 'Aprovar'
+                          : item.status === 'adjustment_requested'
+                            ? 'Em ajuste'
+                            : getDeliverableStatusDescriptor(item.status).label,
+                    }}
+                  />
                 </div>
-              </Surface>
+              </button>
             );
           })}
+
+          {/* Signature Light Approved Archive Tile (inspired by Reference #2 Collections card) */}
+          <button
+            type="button"
+            onClick={() => navigateTo('files')}
+            className="group relative aspect-[4/3] rounded-[28px] bg-contrast hover:opacity-95 text-ink-on-accent p-6 text-left transition-opacity flex flex-col justify-between cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[16px] font-medium">Acervo aprovado</span>
+              <span className="w-9 h-9 rounded-full bg-ink-on-accent/12 group-hover:bg-ink-on-accent/18 inline-flex items-center justify-center transition-colors">
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </div>
+
+            <div className="flex items-center justify-center my-2">
+              {(() => {
+                const thumbUrl = approvedItems
+                  .flatMap((d) => d.versions)
+                  .flatMap((v) => v.slides)
+                  .find((s) => Boolean(s.imageUrl))?.imageUrl;
+                return (
+                  <div className="relative flex items-center justify-center">
+                    <div className="relative z-0 w-24 h-20 rounded-2xl bg-surface text-ink-strong text-[11px] font-medium flex items-center justify-center -rotate-6 shadow-lg border border-white/10">
+                      LinkedIn
+                    </div>
+                    {thumbUrl && (
+                      <img
+                        src={thumbUrl}
+                        alt="Peça aprovada"
+                        className="relative z-10 w-24 h-20 rounded-2xl object-cover -ml-8 rotate-3 shadow-lg border-2 border-contrast"
+                      />
+                    )}
+                    <div className="relative z-20 w-16 h-16 rounded-full bg-surface text-ink-strong shadow-xl -ml-6 flex flex-col items-center justify-center border border-white/[0.12]">
+                      <span className="text-[17px] font-semibold leading-none tabular-nums">
+                        {approvedItems.length}
+                      </span>
+                      <span className="text-[10px] text-ink-secondary mt-0.5">peças</span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="flex items-center justify-between text-[12.5px]">
+              <span className="text-ink-on-accent/65">Prontas para publicar</span>
+              <span className="font-medium">Abrir arquivos</span>
+            </div>
+          </button>
         </div>
       )}
+
+      <NewDeliverableModal open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
   );
 }

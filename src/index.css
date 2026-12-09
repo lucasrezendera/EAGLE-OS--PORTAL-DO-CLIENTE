@@ -1,33 +1,59 @@
 @import "tailwindcss";
+@import "./shared/styles/tokens.css";
 
 @theme {
   --font-sans: "Urbanist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-eagle-canvas: #0F1115;
-  --color-eagle-surface: #151922;
-  --color-eagle-elevated: #1C2129;
-  --color-eagle-ice: #E6E9ED;
-  --color-eagle-soft: #F2F4F7;
-  --color-eagle-mist: #A3AEBA;
-  --color-eagle-cyan: #9FDCE6;
-  --color-eagle-cyan-light: #C9EEF5;
+  /* Semantic surface & ink aliases bound directly to CSS custom properties */
+  --color-canvas: var(--surface-canvas);
+  --color-surface: var(--surface-primary);
+  --color-elevated: var(--surface-elevated);
+  --color-contrast: var(--surface-contrast);
+
+  --color-ink-strong: var(--ink-strong);
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-on-accent: var(--ink-on-accent);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+
+  --color-status-success: var(--status-success);
+  --color-status-warning: var(--status-warning);
+  --color-status-danger: var(--status-danger);
+  --color-status-info: var(--status-info);
+
+  /* Legacy named aliases mapped to the same custom properties */
+  --color-eagle-canvas: var(--surface-canvas);
+  --color-eagle-surface: var(--surface-primary);
+  --color-eagle-elevated: var(--surface-elevated);
+  --color-eagle-ice: var(--ink-primary);
+  --color-eagle-soft: var(--ink-strong);
+  --color-eagle-mist: var(--ink-secondary);
+  --color-eagle-cyan: var(--accent-primary);
+  --color-eagle-cyan-light: var(--accent-hover);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #0F1115;
-    color: #E6E9ED;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
     color-scheme: dark;
     scroll-behavior: smooth;
   }
 
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+
   body {
     margin: 0;
-    background-color: #0F1115;
-    color: #E6E9ED;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
     letter-spacing: 0.008em;
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   h1, h2, h3, h4 {
@@ -42,7 +68,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid #9FDCE6;
+    outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
 }
@@ -52,12 +78,87 @@
 }
 
 .eagle-glass {
-  background: rgba(21, 25, 34, 0.82);
+  background: var(--surface-glass);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
 
-/* Custom subtle scrollbars */
+/*
+ * Photographic dark-surface scope: preserves deep scrims, bright white text,
+ * and dark glass pills over full-bleed photography in both Dark and Light modes.
+ */
+.media-dark-surface {
+  --surface-canvas: #0F1115;
+  --surface-primary: #151922;
+  --surface-elevated: #1C2129;
+  --surface-contrast: #F2F4F7;
+  --ink-strong: #F2F4F7;
+  --ink-primary: #E6E9ED;
+  --ink-secondary: #A3AEBA;
+  --ink-on-accent: #0F1115;
+  --accent-primary: #9FDCE6;
+  --accent-hover: #C9EEF5;
+  --status-success: #5EEAD4;
+  --status-warning: #FBBF24;
+  --status-danger: #F87171;
+  --status-info: #9FDCE6;
+  --color-canvas: #0F1115;
+  --color-surface: #151922;
+  --color-elevated: #1C2129;
+  --color-contrast: #F2F4F7;
+  --color-ink-strong: #F2F4F7;
+  --color-ink-primary: #E6E9ED;
+  --color-ink-secondary: #A3AEBA;
+  --color-ink-on-accent: #0F1115;
+  --color-accent: #9FDCE6;
+  --color-accent-hover: #C9EEF5;
+  --color-status-success: #5EEAD4;
+  --color-status-warning: #FBBF24;
+  --color-status-danger: #F87171;
+  --color-status-info: #9FDCE6;
+  color: #E6E9ED;
+}
+
+/*
+ * Light Mode Hairline & Subtle Tint Adaptation
+ * Remaps dark-first translucent white hairlines/tints to subtle obsidian ink in light mode,
+ * while preserving true white overlays inside photographic .media-dark-surface cards.
+ */
+:root[data-theme="light"] [class*="border-white/"]:not(.media-dark-surface):not(.media-dark-surface *) {
+  border-color: var(--border-default);
+}
+
+:root[data-theme="light"] [class*="border-white/[0.04]"]:not(.media-dark-surface):not(.media-dark-surface *),
+:root[data-theme="light"] [class*="border-white/[0.05]"]:not(.media-dark-surface):not(.media-dark-surface *),
+:root[data-theme="light"] [class*="border-white/[0.06]"]:not(.media-dark-surface):not(.media-dark-surface *) {
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="light"] [class*="hover:border-white/"]:not(.media-dark-surface):not(.media-dark-surface *):hover {
+  border-color: var(--border-strong);
+}
+
+:root[data-theme="light"] [class*="divide-white/"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme="light"] [class*="bg-white/[0.02]"]:not(.media-dark-surface):not(.media-dark-surface *),
+:root[data-theme="light"] [class*="bg-white/[0.03]"]:not(.media-dark-surface):not(.media-dark-surface *),
+:root[data-theme="light"] [class*="bg-white/[0.04]"]:not(.media-dark-surface):not(.media-dark-surface *),
+:root[data-theme="light"] [class*="bg-white/[0.05]"]:not(.media-dark-surface):not(.media-dark-surface *),
+:root[data-theme="light"] [class*="bg-white/[0.06]"]:not(.media-dark-surface):not(.media-dark-surface *),
+:root[data-theme="light"] [class*="bg-white/[0.08]"]:not(.media-dark-surface):not(.media-dark-surface *) {
+  background-color: rgba(15, 20, 26, 0.04);
+}
+
+:root[data-theme="light"] [class*="bg-white/[0.1"]:not(.media-dark-surface):not(.media-dark-surface *) {
+  background-color: rgba(15, 20, 26, 0.10);
+}
+
+:root[data-theme="light"] [class*="hover:bg-white/"]:not(.media-dark-surface):not(.media-dark-surface *):hover {
+  background-color: rgba(15, 20, 26, 0.06);
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -68,12 +169,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(163, 174, 186, 0.2);
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(163, 174, 186, 0.38);
+  background: var(--scrollbar-thumb-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

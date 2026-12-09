@@ -1,23 +1,44 @@
-import React from 'react';
-import { PortalProvider, usePortal } from './context/PortalContext';
-import { AppShell } from './components/layout/AppShell';
-import { AuthScreen } from './modules/auth/AuthScreen';
-import { OverviewPage } from './modules/overview/OverviewPage';
-import { ProjectsPage } from './modules/projects/ProjectsPage';
-import { ApprovalsPage } from './modules/approvals/ApprovalsPage';
-import { CalendarPage } from './modules/calendar/CalendarPage';
-import { ResultsPage } from './modules/results/ResultsPage';
-import { ConversationsPage } from './modules/conversations/ConversationsPage';
-import { FinancialPage } from './modules/financial/FinancialPage';
-import { FilesPage } from './modules/files/FilesPage';
-import { SettingsPage } from './modules/settings/SettingsPage';
-import { ComponentCatalogPage } from './modules/design-system/ComponentCatalogPage';
+import { AppProviders, useNavigation, useSession } from './app/providers';
+import { AppShell } from './app/layout';
+import { ErrorBoundary } from './app/firebase/ErrorBoundary';
+import { AuthScreen } from './modules/auth';
+import { BrandOnboardingScreen } from './modules/clients/BrandOnboardingScreen';
+import { OverviewPage } from './modules/overview';
+import { ProjectsPage } from './modules/projects';
+import { ApprovalsPage } from './modules/approvals';
+import { CalendarPage } from './modules/calendar';
+import { ResultsPage } from './modules/results';
+import { ConversationsPage } from './modules/conversations';
+import { FinancialPage } from './modules/financial';
+import { FilesPage } from './modules/files';
+import { SettingsPage } from './modules/settings';
+import { ComponentCatalogPage } from './modules/design-system';
+import { EagleMark } from './shared/ui';
 
 function PortalRouter() {
-  const { isAuthenticated, activeSection } = usePortal();
+  const { authReady, brandsLoaded, isAuthenticated, hasBrands } = useSession();
+  const { activeSection } = useNavigation();
+
+  if (!authReady || (isAuthenticated && !brandsLoaded)) {
+    return (
+      <div className="min-h-screen bg-canvas text-ink-primary flex flex-col items-center justify-center gap-4">
+        <div className="inline-flex items-center gap-2.5 animate-pulse">
+          <EagleMark size={26} />
+          <span className="text-[19px] font-semibold tracking-tight text-ink-strong lowercase">
+            eagle
+          </span>
+        </div>
+        <p className="text-[13px] text-ink-secondary">Sincronizando sua sessão...</p>
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return <AuthScreen />;
+  }
+
+  if (!hasBrands) {
+    return <BrandOnboardingScreen />;
   }
 
   return (
@@ -38,8 +59,10 @@ function PortalRouter() {
 
 export default function App() {
   return (
-    <PortalProvider>
-      <PortalRouter />
-    </PortalProvider>
+    <ErrorBoundary>
+      <AppProviders>
+        <PortalRouter />
+      </AppProviders>
+    </ErrorBoundary>
   );
 }

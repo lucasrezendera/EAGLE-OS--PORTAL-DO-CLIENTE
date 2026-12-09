@@ -1,0 +1,103 @@
+:root,
+:root[data-theme="dark"] {
+  /* Core Surfaces — Dark Mode (EAGLE Graphite & Cyan) */
+  --surface-canvas: #0F1115;
+  --surface-primary: #151922;
+  --surface-elevated: #1C2129;
+  --surface-contrast: #F2F4F7;
+  --surface-glass: rgba(21, 25, 34, 0.86);
+  --surface-dock: rgba(15, 24, 28, 0.92);
+  --surface-backdrop: rgba(0, 0, 0, 0.72);
+
+  /* Ink / Text Hierarchy */
+  --ink-strong: #F2F4F7;
+  --ink-primary: #E6E9ED;
+  --ink-secondary: #A3AEBA;
+  --ink-on-accent: #0F1115;
+
+  /* Accent */
+  --accent-primary: #9FDCE6;
+  --accent-hover: #C9EEF5;
+  --accent-subtle: rgba(159, 220, 230, 0.14);
+
+  /* Semantic Feedback */
+  --status-success: #5EEAD4;
+  --status-warning: #FBBF24;
+  --status-danger: #F87171;
+  --status-info: #9FDCE6;
+
+  /* Borders */
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  /* Elevation Shadows */
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --shadow-floating: 0 24px 60px rgba(0, 0, 0, 0.52);
+  --shadow-dock: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(163, 174, 186, 0.22);
+  --scrollbar-thumb-hover: rgba(163, 174, 186, 0.40);
+
+  /* Radii */
+  --radius-control: 16px;
+  --radius-card: 24px;
+  --radius-hero: 28px;
+  --radius-pill: 9999px;
+
+  /* Z-index layers */
+  --layer-sticky: 30;
+  --layer-dock: 40;
+  --layer-drawer: 60;
+  --layer-modal: 60;
+  --layer-dropdown: 120;
+  --layer-toast: 140;
+
+  /* Motion timings */
+  --motion-fast: 150ms;
+  --motion-normal: 220ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="light"] {
+  /* Core Surfaces — Light Mode (Gallery Alabaster + Obsidian Contrast + EAGLE Petrol-Teal) */
+  --surface-canvas: #F3F5F8;
+  --surface-primary: #FFFFFF;
+  --surface-elevated: #ECEFF4;
+  --surface-contrast: #11161D;
+  --surface-glass: rgba(255, 255, 255, 0.88);
+  --surface-dock: rgba(255, 255, 255, 0.94);
+  --surface-backdrop: rgba(15, 20, 26, 0.36);
+
+  /* Ink / Text Hierarchy */
+  --ink-strong: #0F141A;
+  --ink-primary: #242E39;
+  --ink-secondary: #5B6878;
+  --ink-on-accent: #FFFFFF;
+
+  /* Accent — EAGLE Petrol-Teal (WCAG AA on white & with white ink) */
+  --accent-primary: #0B7F91;
+  --accent-hover: #086473;
+  --accent-subtle: rgba(11, 127, 145, 0.11);
+
+  /* Semantic Feedback — Deepened for crisp daylight contrast */
+  --status-success: #0F8A6C;
+  --status-warning: #B4690E;
+  --status-danger: #C93B3B;
+  --status-info: #0B7F91;
+
+  /* Borders */
+  --border-subtle: rgba(15, 20, 26, 0.07);
+  --border-default: rgba(15, 20, 26, 0.11);
+  --border-strong: rgba(15, 20, 26, 0.19);
+
+  /* Elevation Shadows */
+  --shadow-card: 0 1px 2px rgba(15, 20, 26, 0.04), 0 8px 24px -16px rgba(15, 20, 26, 0.09);
+  --shadow-floating: 0 20px 50px -12px rgba(15, 20, 26, 0.14), 0 2px 6px rgba(15, 20, 26, 0.04);
+  --shadow-dock: 0 18px 46px -8px rgba(15, 20, 26, 0.18), 0 2px 8px rgba(15, 20, 26, 0.06);
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(15, 20, 26, 0.18);
+  --scrollbar-thumb-hover: rgba(15, 20, 26, 0.34);
+}
