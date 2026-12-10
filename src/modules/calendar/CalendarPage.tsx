@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { CalendarDays, Columns3, List, Plus } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Columns3, List, Plus } from 'lucide-react';
 import type { CalendarPublication } from '../../shared/types/domain';
 import { EmptyState, SegmentedControl, Select } from '../../shared/ui';
 import { hasPermission } from '../clients/permissions';
@@ -14,11 +14,12 @@ type CalendarViewMode = 'month' | 'week' | 'list';
 
 export function CalendarPage() {
   const { currentUser } = useSession();
-  const { navigateTo } = useNavigation();
+  const { focusedItemId, clearFocusedItem, navigateTo } = useNavigation();
   const {
     publications,
     referenceDate,
     todayIso,
+    setCalendarPeriod,
     requestReschedule,
     updatePublication,
     deletePublication,
@@ -28,6 +29,30 @@ export function CalendarPage() {
   const [channelFilter, setChannelFilter] = useState('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [visibleDate, setVisibleDate] = useState<Date>(() => new Date(referenceDate));
+
+  useEffect(() => {
+    const year = visibleDate.getFullYear();
+    const month = visibleDate.getMonth();
+    const start = new Date(year, month, 1);
+    start.setDate(start.getDate() - 7);
+    const end = new Date(year, month + 1, 0);
+    end.setDate(end.getDate() + 7);
+    const toIso = (d: Date) => d.toISOString().slice(0, 10);
+    setCalendarPeriod({ startIso: toIso(start), endIso: toIso(end) });
+    return () => setCalendarPeriod(null);
+  }, [visibleDate, setCalendarPeriod]);
+
+  useEffect(() => {
+    if (focusedItemId && publications.some((p) => p.id === focusedItemId)) {
+      setSelectedId(focusedItemId);
+      clearFocusedItem();
+    }
+  }, [focusedItemId, publications, clearFocusedItem]);
+
+  const shiftMonth = (delta: number) => {
+    setVisibleDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+  };
 
   const channels = useMemo(
     () => Array.from(new Set(publications.map((p) => p.channel))),
@@ -57,6 +82,32 @@ export function CalendarPage() {
         </h1>
 
         <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-1 rounded-full bg-surface border border-white/[0.08] p-1">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Mês anterior"
+              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-ink-secondary hover:text-ink-strong hover:bg-elevated transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setVisibleDate(new Date(referenceDate))}
+              className="px-2.5 h-8 rounded-full text-[12px] font-medium text-ink-secondary hover:text-ink-strong hover:bg-elevated transition-colors cursor-pointer"
+            >
+              Hoje
+            </button>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Próximo mês"
+              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-ink-secondary hover:text-ink-strong hover:bg-elevated transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
           <Select
             aria-label="Filtrar por canal"
             value={channelFilter}
@@ -113,20 +164,20 @@ export function CalendarPage() {
       ) : viewMode === 'month' ? (
         <CalendarMonthGrid
           publications={filtered}
-          referenceDate={referenceDate}
+          referenceDate={visibleDate}
           todayIso={todayIso}
           onSelectPublication={(pub) => setSelectedId(pub.id)}
         />
       ) : viewMode === 'week' ? (
         <CalendarWeekGrid
           publications={filtered}
-          referenceDate={referenceDate}
+          referenceDate={visibleDate}
           onSelectPublication={(pub) => setSelectedId(pub.id)}
         />
       ) : (
         <CalendarListView
           publications={filtered}
-          referenceDate={referenceDate}
+          referenceDate={visibleDate}
           onSelectPublication={(pub) => setSelectedId(pub.id)}
         />
       )}

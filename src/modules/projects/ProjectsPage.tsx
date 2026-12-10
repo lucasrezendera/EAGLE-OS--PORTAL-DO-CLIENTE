@@ -10,7 +10,7 @@ import { ProjectDetailPage } from './ProjectDetailPage';
 type ProjectFilter = 'active' | 'archived';
 
 export function ProjectsPage() {
-  const { projects, markRequirementSent } = useProjectsModule();
+  const { projects, markRequirementSent, hasMore, loadingMore, loadMore } = useProjectsModule();
   const { deliverables } = useApprovalsModule();
   const { focusedItemId, clearFocusedItem } = useNavigation();
 
@@ -125,6 +125,19 @@ export function ProjectsPage() {
               />
             );
           })}
+        </div>
+      )}
+
+      {hasMore && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={loadMore}
+            className="h-9 px-5 rounded-full bg-surface hover:bg-elevated border border-white/[0.08] text-[13px] font-medium text-ink-secondary hover:text-ink-strong transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {loadingMore ? 'Carregando...' : 'Carregar mais projetos'}
+          </button>
         </div>
       )}
 

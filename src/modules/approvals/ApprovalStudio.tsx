@@ -50,8 +50,11 @@ export function ApprovalStudio({ deliverable, onBack }: ApprovalStudioProps) {
   );
 
   const annotationsForVersion = useMemo(
-    () => deliverable.annotations.filter((a) => a.versionNumber === version.versionNumber),
-    [deliverable.annotations, version.versionNumber],
+    () =>
+      version
+        ? deliverable.annotations.filter((a) => a.versionNumber === version.versionNumber)
+        : [],
+    [deliverable.annotations, version?.versionNumber],
   );
 
   const linkedConversations = useMemo(
@@ -63,6 +66,20 @@ export function ApprovalStudio({ deliverable, onBack }: ApprovalStudioProps) {
       ),
     [conversations, deliverable.id],
   );
+
+  // Guarda: as versões da entrega podem ainda não ter chegado (post recém-carregado).
+  // Sem isso, `version` fica undefined e a tela quebra ao ler versionNumber.
+  if (!version) {
+    return (
+      <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-[24px] border border-white/[0.08] bg-canvas/70">
+        <span
+          className="h-6 w-6 animate-spin rounded-full border-2 border-contrast border-t-transparent"
+          aria-hidden="true"
+        />
+        <p className="text-sm text-ink-secondary">Carregando versões da entrega…</p>
+      </div>
+    );
+  }
 
   const handleOpenConversation = () => {
     if (linkedConversations[0]) {
@@ -82,6 +99,9 @@ export function ApprovalStudio({ deliverable, onBack }: ApprovalStudioProps) {
   const canComment = hasPermission(currentUser.role, 'comment_deliverable');
   const canEvaluateCurrentVersion =
     deliverable.status === 'waiting_approval' || deliverable.status === 'approved';
+  const currentUserApproved = deliverable.approvers.some(
+    (ap) => ap.userId === currentUser.id && ap.status === 'approved',
+  );
   const canPin =
     canComment &&
     deliverable.format !== 'video' &&
@@ -107,6 +127,7 @@ export function ApprovalStudio({ deliverable, onBack }: ApprovalStudioProps) {
         onBack={onBack}
         canApprove={canApprove}
         canEvaluateCurrentVersion={canEvaluateCurrentVersion}
+        currentUserApproved={currentUserApproved}
         onOpenApproveModal={() => setApproveModalOpen(true)}
         onOpenConversation={handleOpenConversation}
         linkedConversationCount={linkedConversations.length}
@@ -236,9 +257,7 @@ export function ApprovalStudio({ deliverable, onBack }: ApprovalStudioProps) {
         open={approveModalOpen}
         onClose={() => setApproveModalOpen(false)}
         deliverable={deliverable}
-        onConfirm={(note) => {
-          void approveDeliverable(deliverable.id, version.versionNumber, note);
-        }}
+        onConfirm={(note) => approveDeliverable(deliverable.id, version.versionNumber, note)}
       />
 
       <NewVersionModal

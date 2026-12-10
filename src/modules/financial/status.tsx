@@ -34,6 +34,18 @@ export function getInvoiceStatusDescriptor(status: InvoiceStatus): StatusDescrip
         tone: 'warning',
         icon: <FileCheck className="w-3.5 h-3.5" />,
       };
+    case 'refunded':
+      return {
+        label: 'Estornada',
+        tone: 'neutral',
+        icon: <AlertTriangle className="w-3.5 h-3.5" />,
+      };
+    case 'disputed':
+      return {
+        label: 'Em disputa',
+        tone: 'danger',
+        icon: <AlertTriangle className="w-3.5 h-3.5" />,
+      };
     case 'paid':
     default:
       return {

@@ -261,7 +261,7 @@ export function OverviewPage() {
                     <p className="text-[14px] font-medium text-ink-strong tabular-nums">
                       {results ? formatNumberBR(results.kpis.organicReach.value) : '—'}
                     </p>
-                    <p className="text-[11px] text-ink-secondary">Alcance org.</p>
+                    <p className="text-[11px] text-ink-secondary">Alcance total</p>
                   </div>
                 </div>
                 <span className="text-[12px] font-medium text-accent tabular-nums">

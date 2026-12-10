@@ -1,4 +1,4 @@
-import { LogOut, Palette, Settings } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
 import { Avatar, DropdownMenu } from '../../shared/ui';
 import { getRoleDisplayName } from '../../modules/clients/permissions';
 import { useNavigation, useSession } from '../providers';
@@ -42,19 +42,6 @@ export function UserMenu() {
           >
             <Settings className="w-4 h-4 text-ink-secondary" />
             <span>Conta, equipe e preferências</span>
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              navigateTo('catalog');
-              close();
-            }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] text-ink-primary hover:bg-white/[0.05]"
-          >
-            <Palette className="w-4 h-4 text-ink-secondary" />
-            <span>Sistema de design EAGLE</span>
           </button>
 
           <div className="mt-1.5 pt-1.5 border-t border-white/[0.06]">

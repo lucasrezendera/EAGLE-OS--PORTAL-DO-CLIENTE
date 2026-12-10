@@ -10,6 +10,7 @@ export interface StudioTopBarProps {
   onBack: () => void;
   canApprove: boolean;
   canEvaluateCurrentVersion: boolean;
+  currentUserApproved?: boolean;
   onOpenApproveModal: () => void;
   onOpenConversation?: () => void;
   linkedConversationCount?: number;
@@ -22,6 +23,7 @@ export function StudioTopBar({
   onBack,
   canApprove,
   canEvaluateCurrentVersion,
+  currentUserApproved = false,
   onOpenApproveModal,
   onOpenConversation,
   linkedConversationCount = 0,
@@ -96,17 +98,21 @@ export function StudioTopBar({
           <Button
             size="sm"
             onClick={onOpenApproveModal}
-            disabled={!canEvaluateCurrentVersion || !isViewingLatest}
+            disabled={!canEvaluateCurrentVersion || !isViewingLatest || currentUserApproved}
             title={
-              !isViewingLatest
-                ? `Selecione a versão vigente (v${deliverable.currentVersion}) para aprovar`
-                : deliverable.status === 'adjustment_requested'
-                  ? 'Aguarde o envio da nova versão pela agência'
-                  : undefined
+              currentUserApproved
+                ? `Você já aprovou a versão v${deliverable.currentVersion}`
+                : !isViewingLatest
+                  ? `Selecione a versão vigente (v${deliverable.currentVersion}) para aprovar`
+                  : deliverable.status === 'adjustment_requested'
+                    ? 'Aguarde o envio da nova versão pela agência'
+                    : undefined
             }
             leftIcon={<CheckCircle2 className="w-4 h-4" />}
           >
-            Aprovar v{deliverable.currentVersion}
+            {currentUserApproved
+              ? `Aprovado por você · v${deliverable.currentVersion}`
+              : `Aprovar v${deliverable.currentVersion}`}
           </Button>
         )}
       </div>

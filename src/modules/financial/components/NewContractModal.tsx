@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { ContractDocument } from '../../../shared/types/domain';
 import { Button, DateInput, Modal, Select, TextInput } from '../../../shared/ui';
+import { FinancialFilePicker } from './FinancialFilePicker';
 
 export interface NewContractModalProps {
   open: boolean;
@@ -8,7 +9,7 @@ export interface NewContractModalProps {
   todayIso: string;
   onClose: () => void;
   onSubmit: (
-    input: Omit<ContractDocument, 'id' | 'brandId'>,
+    input: Omit<ContractDocument, 'id' | 'brandId'> & { file?: File },
   ) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -24,6 +25,7 @@ export function NewContractModal({
   const [signedAt, setSignedAt] = useState(todayIso);
   const [validUntil, setValidUntil] = useState('');
   const [monthlyValueStr, setMonthlyValueStr] = useState('');
+  const [contractFile, setContractFile] = useState<File | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
 
@@ -36,6 +38,7 @@ export function NewContractModal({
     setSignedAt(todayIso);
     setValidUntil(oneYear.toISOString().slice(0, 10));
     setMonthlyValueStr('');
+    setContractFile(null);
     setError(undefined);
   }, [open, todayIso]);
 
@@ -56,7 +59,8 @@ export function NewContractModal({
         signedAt,
         validUntil,
         monthlyValue: normalized,
-        fileSizeBytes: 245_000,
+        fileSizeBytes: contractFile?.size ?? 0,
+        ...(contractFile ? { file: contractFile } : {}),
       });
       if (!res.ok) {
         setError(res.error ?? 'Não foi possível salvar o contrato.');
@@ -119,6 +123,20 @@ export function NewContractModal({
             onChange={(e) => setValidUntil(e.target.value)}
             required
           />
+        </div>
+
+        <div className="space-y-2">
+          <FinancialFilePicker
+            label="Arquivo do contrato (PDF, opcional)"
+            allowedExtensions={['pdf']}
+            maxSizeMb={25}
+            onFileSelected={(file) => setContractFile(file)}
+          />
+          {contractFile && (
+            <p className="text-[12px] text-ink-secondary">
+              Selecionado: <span className="text-ink-strong font-medium">{contractFile.name}</span>
+            </p>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 pt-2">

@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import type { MonthlyReportRecord } from '../../../shared/types/domain';
+import type { BrandResults, MonthlyReportRecord } from '../../../shared/types/domain';
 import { Button, DateInput, Modal, TextInput, Textarea } from '../../../shared/ui';
+import { generateMonthlyReportPdf } from '../services/reportPdfGenerator';
 
 export interface NewReportModalProps {
   open: boolean;
   brandName: string;
   todayIso: string;
+  results?: BrandResults | null;
   onClose: () => void;
   onSubmit: (
     report: Omit<MonthlyReportRecord, 'id' | 'brandId'>,
@@ -16,6 +18,7 @@ export function NewReportModal({
   open,
   brandName,
   todayIso,
+  results = null,
   onClose,
   onSubmit,
 }: NewReportModalProps) {
@@ -48,13 +51,25 @@ export function NewReportModal({
         .split('\n')
         .map((h) => h.trim())
         .filter(Boolean);
+      const trimmedPeriod = periodLabel.trim();
+      const trimmedSummary = summary.trim();
+      const pdfBytes = generateMonthlyReportPdf({
+        brandName,
+        report: {
+          periodLabel: trimmedPeriod,
+          closedAt,
+          summary: trimmedSummary,
+          highlights,
+        },
+        results,
+      });
       const res = await onSubmit({
-        periodLabel: periodLabel.trim(),
+        periodLabel: trimmedPeriod,
         closedAt,
         status: 'closed',
-        summary: summary.trim(),
+        summary: trimmedSummary,
         highlights,
-        fileSizeBytes: 185_000,
+        fileSizeBytes: pdfBytes.byteLength,
       });
       if (!res.ok) {
         setError(res.error ?? 'Erro ao publicar relatório.');
@@ -105,7 +120,7 @@ export function NewReportModal({
           label="Destaques (um por linha)"
           value={highlightsText}
           onChange={(e) => setHighlightsText(e.target.value)}
-          placeholder="Redução de 18% no CPL&#10;Novo recorde de alcance orgânico"
+          placeholder="Redução de 18% no CPL&#10;Novo recorde de alcance"
           rows={3}
         />
 

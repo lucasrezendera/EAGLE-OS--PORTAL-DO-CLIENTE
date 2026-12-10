@@ -6,6 +6,7 @@ export interface MetricSummaryProps {
   delta?: string;
   deltaPositive?: boolean;
   caption?: string;
+  subline?: React.ReactNode;
   accent?: boolean;
   icon?: React.ReactNode;
 }
@@ -16,6 +17,7 @@ export function MetricSummary({
   delta,
   deltaPositive = true,
   caption,
+  subline,
   accent = false,
   icon,
 }: MetricSummaryProps) {
@@ -69,6 +71,15 @@ export function MetricSummary({
         >
           {caption}
         </span>
+      )}
+      {subline && (
+        <div
+          className={`text-[11px] leading-snug ${
+            accent ? 'text-ink-on-accent/70' : 'text-ink-secondary/90'
+          }`}
+        >
+          {subline}
+        </div>
       )}
     </div>
   );

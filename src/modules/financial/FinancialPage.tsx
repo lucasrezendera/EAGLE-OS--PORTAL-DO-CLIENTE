@@ -27,7 +27,14 @@ import {
   usePortalServices,
   useProjectsModule,
   useSession,
+  useToast,
 } from '../../app/providers';
+import { getSignedStorageUrl } from '../../app/supabase/storageService';
+import {
+  createOnlineCharge,
+  fetchBrandPaymentConfig,
+  type BrandPaymentConfig,
+} from '../../app/supabase/repository/financial';
 import { computeFinancialSummary } from './rules';
 import { getInvoiceStatusDescriptor } from './status';
 import { FinancialSummary } from './components/FinancialSummary';
@@ -39,16 +46,22 @@ type InvoiceFilter = 'all' | 'open' | 'paid';
 
 export function FinancialPage() {
   const { activeBrand } = useSession();
+  const { pushToast } = useToast();
   const { clock, exportDocument } = usePortalServices();
   const { projects } = useProjectsModule();
   const {
     canViewFinancial,
     canUploadReceipt,
+    canManageBilling,
     invoices,
     contracts,
+    hasMoreInvoices,
+    loadingMoreInvoices,
+    loadMoreInvoices,
     createInvoice,
     uploadReceipt,
     confirmInvoicePaid,
+    attachFiscalNote,
     deleteInvoice,
     createContract,
     deleteContract,
@@ -60,6 +73,25 @@ export function FinancialPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newInvoiceOpen, setNewInvoiceOpen] = useState(false);
   const [newContractOpen, setNewContractOpen] = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState<BrandPaymentConfig | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeBrand?.id) {
+      setPaymentConfig(null);
+      return;
+    }
+    void fetchBrandPaymentConfig(activeBrand.id)
+      .then((cfg) => {
+        if (!cancelled) setPaymentConfig(cfg);
+      })
+      .catch(() => {
+        if (!cancelled) setPaymentConfig(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBrand?.id]);
 
   useEffect(() => {
     if (focusedItemId && invoices.some((inv) => inv.id === focusedItemId)) {
@@ -120,7 +152,22 @@ export function FinancialPage() {
 
   const todayIso = clock.todayIso();
 
-  const handleDownloadNfse = (inv: InvoiceRecord) => {
+  const handleDownloadNfse = async (inv: InvoiceRecord) => {
+    const targetPath = inv.fiscalNote?.pdfStoragePath ?? inv.fiscalNote?.xmlStoragePath;
+    if (targetPath) {
+      const url = await getSignedStorageUrl(targetPath);
+      if (url) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      pushToast({
+        tone: 'error',
+        title: 'Não foi possível abrir a NFS-e',
+        description: 'Tente novamente em instantes.',
+      });
+      return;
+    }
+
     exportDocument(
       `${(inv.fiscalNote?.number ?? inv.number).replace(/\W+/g, '_')}.txt`,
       [
@@ -134,7 +181,21 @@ export function FinancialPage() {
     );
   };
 
-  const handleDownloadContract = (contract: ContractDocument) => {
+  const handleDownloadContract = async (contract: ContractDocument) => {
+    if (contract.storagePath) {
+      const url = await getSignedStorageUrl(contract.storagePath);
+      if (url) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      pushToast({
+        tone: 'error',
+        title: 'Não foi possível abrir o contrato',
+        description: 'Tente novamente em instantes.',
+      });
+      return;
+    }
+
     exportDocument(
       `Contrato_${contract.id}.txt`,
       [
@@ -261,13 +322,15 @@ export function FinancialPage() {
             ]}
             className="w-36"
           />
-          <Button
-            size="sm"
-            onClick={() => setNewInvoiceOpen(true)}
-            leftIcon={<Plus className="w-4 h-4" />}
-          >
-            Nova cobrança
-          </Button>
+          {canManageBilling && (
+            <Button
+              size="sm"
+              onClick={() => setNewInvoiceOpen(true)}
+              leftIcon={<Plus className="w-4 h-4" />}
+            >
+              Nova cobrança
+            </Button>
+          )}
         </div>
       </div>
 
@@ -296,12 +359,24 @@ export function FinancialPage() {
                     ? `Lance a primeira fatura da conta ${activeBrand.name} para controlar vencimentos e comprovantes.`
                     : 'Ajuste os filtros acima para visualizar outros períodos.'
                 }
-                actionLabel={invoices.length === 0 ? 'Nova cobrança' : undefined}
-                onAction={invoices.length === 0 ? () => setNewInvoiceOpen(true) : undefined}
+                actionLabel={invoices.length === 0 && canManageBilling ? 'Nova cobrança' : undefined}
+                onAction={invoices.length === 0 && canManageBilling ? () => setNewInvoiceOpen(true) : undefined}
               />
             </div>
           }
         />
+        {hasMoreInvoices && (
+          <div className="flex justify-center pt-4">
+            <button
+              type="button"
+              disabled={loadingMoreInvoices}
+              onClick={loadMoreInvoices}
+              className="h-9 px-5 rounded-full bg-elevated hover:bg-surface border border-white/[0.08] text-[13px] font-medium text-ink-secondary hover:text-ink-strong transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {loadingMoreInvoices ? 'Carregando...' : 'Carregar mais faturas'}
+            </button>
+          </div>
+        )}
       </Surface>
 
       {/* Contratos vigentes */}
@@ -311,14 +386,16 @@ export function FinancialPage() {
             <FileText className="w-4 h-4 text-accent" />
             <span>Contratos vigentes</span>
           </h2>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setNewContractOpen(true)}
-            leftIcon={<Plus className="w-3.5 h-3.5" />}
-          >
-            Novo contrato
-          </Button>
+          {canManageBilling && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setNewContractOpen(true)}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+            >
+              Novo contrato
+            </Button>
+          )}
         </div>
 
         {contracts.length === 0 ? (
@@ -327,8 +404,8 @@ export function FinancialPage() {
               icon={<FileSignature className="w-5 h-5" />}
               title="Nenhum contrato registrado"
               description="Cadastre o contrato principal ou aditivos de escopo para manter a vigência sempre acessível."
-              actionLabel="Registrar contrato"
-              onAction={() => setNewContractOpen(true)}
+              actionLabel={canManageBilling ? 'Registrar contrato' : undefined}
+              onAction={canManageBilling ? () => setNewContractOpen(true) : undefined}
             />
           </Surface>
         ) : (
@@ -356,21 +433,23 @@ export function FinancialPage() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleDownloadContract(contract)}
+                    onClick={() => void handleDownloadContract(contract)}
                     className="h-9 px-4 rounded-full border border-white/[0.1] hover:border-accent/45 bg-elevated/60 hover:bg-elevated text-[12.5px] text-ink-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Baixar</span>
+                    <span>{contract.storagePath ? 'Visualizar PDF' : 'Baixar'}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void deleteContract(contract.id)}
-                    aria-label={`Remover contrato ${contract.title}`}
-                    title="Remover contrato"
-                    className="w-9 h-9 rounded-full border border-white/[0.08] hover:border-status-danger/45 hover:bg-status-danger/10 text-ink-secondary hover:text-status-danger inline-flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canManageBilling && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteContract(contract.id)}
+                      aria-label={`Remover contrato ${contract.title}`}
+                      title="Remover contrato"
+                      className="w-9 h-9 rounded-full border border-white/[0.08] hover:border-status-danger/45 hover:bg-status-danger/10 text-ink-secondary hover:text-status-danger inline-flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </Surface>
             ))}
@@ -380,10 +459,15 @@ export function FinancialPage() {
 
       <InvoiceDetailDrawer
         invoice={selectedInvoice}
+        brandName={activeBrand.name}
         onClose={() => setSelectedId(null)}
         canUploadReceipt={canUploadReceipt}
+        canManageBilling={canManageBilling}
+        paymentConfig={paymentConfig}
+        onGenerateCharge={(invoiceId, method) => createOnlineCharge({ invoiceId, method })}
         onUploadReceipt={uploadReceipt}
         onConfirmPaid={confirmInvoicePaid}
+        onAttachFiscalNote={attachFiscalNote}
         onDeleteInvoice={deleteInvoice}
       />
 

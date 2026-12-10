@@ -3,15 +3,16 @@ import {
   Bell,
   Building2,
   Check,
-  Eye,
-  EyeOff,
+  Copy,
   KeyRound,
   Layout,
+  Link2,
   Moon,
   Palette,
   Plus,
   RefreshCw,
   ShieldCheck,
+  ShieldOff,
   Sun,
   Trash2,
   User,
@@ -21,11 +22,7 @@ import {
 import type { UserRole } from '../../shared/types/domain';
 import { maskPhoneBR } from '../../shared/masks';
 import { validatePhoneBR, validateRequired } from '../../shared/validators';
-import {
-  evaluatePasswordStrength,
-  generateSecurePassword,
-  validateMemberCreationInput,
-} from '../auth/authValidation';
+import { validateInviteInput, validateTotpCode } from '../auth/authValidation';
 import {
   Avatar,
   Button,
@@ -50,11 +47,28 @@ import {
 } from '../../app/providers';
 
 export function SettingsPage() {
-  const { currentUser, activeBrand, updateProfile, toggleTwoFactor, updateBrand } = useSession();
+  const {
+    currentUser,
+    activeBrand,
+    updateProfile,
+    updateBrand,
+    mfaEnabled,
+    mfaFactors,
+    enrollMfaTotp,
+    verifyMfaEnrollment,
+    unenrollMfaFactor,
+  } = useSession();
   const { layoutMode, setLayoutMode, themeMode, setThemeMode } = useNavigation();
   const { notificationPrefs, updateNotificationPrefs } = useNotificationsModule();
-  const { teamMembers, inviteTeamMember, updateTeamMemberRole, removeTeamMember } =
-    useSettingsModule();
+  const {
+    teamMembers,
+    pendingInvites,
+    inviteTeamMember,
+    resendInvite,
+    revokeInvite,
+    updateTeamMemberRole,
+    removeTeamMember,
+  } = useSettingsModule();
 
   const [tab, setTab] = useState<'profile' | 'team' | 'notifications'>('profile');
   const [name, setName] = useState(currentUser.name);
@@ -73,14 +87,26 @@ export function SettingsPage() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invName, setInvName] = useState('');
   const [invEmail, setInvEmail] = useState('');
-  const [invPassword, setInvPassword] = useState('');
-  const [showInvPassword, setShowInvPassword] = useState(false);
   const [invPhone, setInvPhone] = useState('');
   const [invRole, setInvRole] = useState<UserRole>('approver');
   const [invOrganization, setInvOrganization] = useState<'client' | 'agency'>('client');
   const [invRoleLabel, setInvRoleLabel] = useState('');
   const [invError, setInvError] = useState<string | undefined>();
   const [inviting, setInviting] = useState(false);
+  const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
+  const [generatedInviteEmailSent, setGeneratedInviteEmailSent] = useState(false);
+  const [recentInviteLinks, setRecentInviteLinks] = useState<Record<string, string>>({});
+  const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+
+  const [mfaModalOpen, setMfaModalOpen] = useState(false);
+  const [mfaLoading, setMfaLoading] = useState(false);
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [mfaQrCode, setMfaQrCode] = useState<string | null>(null);
+  const [mfaSecret, setMfaSecret] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [secretCopied, setSecretCopied] = useState(false);
 
   useEffect(() => {
     setName(currentUser.name);
@@ -140,10 +166,9 @@ export function SettingsPage() {
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (inviting) return;
-    const validation = validateMemberCreationInput({
+    const validation = validateInviteInput({
       fullName: invName,
       email: invEmail,
-      password: invPassword,
     });
     if (!validation.valid) {
       setInvError(validation.message);
@@ -155,7 +180,6 @@ export function SettingsPage() {
       const outcome = await inviteTeamMember({
         name: invName.trim(),
         email: invEmail.trim(),
-        password: invPassword,
         phone: invPhone.trim(),
         role: invRole,
         roleLabel: invRoleLabel.trim() || getRoleDisplayName(invRole),
@@ -167,19 +191,106 @@ export function SettingsPage() {
       }
       setInvName('');
       setInvEmail('');
-      setInvPassword('');
-      setShowInvPassword(false);
       setInvPhone('');
       setInvRoleLabel('');
       setInvOrganization('client');
       setInvError(undefined);
-      setInviteOpen(false);
+      if (outcome.inviteLink) {
+        setGeneratedInviteLink(outcome.inviteLink);
+        setGeneratedInviteEmailSent(Boolean(outcome.emailSent));
+        if (outcome.inviteId) {
+          const id = outcome.inviteId;
+          const link = outcome.inviteLink;
+          setRecentInviteLinks((prev) => ({ ...prev, [id]: link }));
+        }
+      } else {
+        setInviteOpen(false);
+      }
     } finally {
       setInviting(false);
     }
   };
 
-  const memberPasswordStrength = evaluatePasswordStrength(invPassword);
+  const handleResendInvite = async (inv: (typeof pendingInvites)[number]) => {
+    if (resendingInviteId) return;
+    setResendingInviteId(inv.id);
+    try {
+      const res = await resendInvite(inv);
+      if (res.ok && res.inviteLink) {
+        const link = res.inviteLink;
+        setRecentInviteLinks((prev) => ({ ...prev, [inv.id]: link }));
+      }
+    } finally {
+      setResendingInviteId(null);
+    }
+  };
+
+  const handleOpenMfaSetup = async () => {
+    setMfaError(null);
+    setMfaCode('');
+    setMfaQrCode(null);
+    setMfaSecret(null);
+    setMfaFactorId(null);
+    setMfaModalOpen(true);
+    setMfaLoading(true);
+    try {
+      const res = await enrollMfaTotp('Portal Eagle OS');
+      if (!res.ok || !res.factorId) {
+        setMfaError(res.error ?? 'Não foi possível iniciar o cadastro de 2FA.');
+        return;
+      }
+      setMfaFactorId(res.factorId);
+      setMfaQrCode(res.qrCode ?? null);
+      setMfaSecret(res.secret ?? null);
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleVerifyMfaSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaFactorId || mfaLoading) return;
+    const check = validateTotpCode(mfaCode);
+    if (!check.valid) {
+      setMfaError(check.message ?? 'Código inválido.');
+      return;
+    }
+    setMfaError(null);
+    setMfaLoading(true);
+    try {
+      const res = await verifyMfaEnrollment(mfaFactorId, mfaCode);
+      if (!res.ok) {
+        setMfaError(res.error ?? 'Código inválido ou expirado.');
+        return;
+      }
+      setMfaModalOpen(false);
+      setMfaCode('');
+      setMfaFactorId(null);
+      setMfaQrCode(null);
+      setMfaSecret(null);
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleDisableMfa = async (factorId: string) => {
+    setMfaLoading(true);
+    try {
+      await unenrollMfaFactor(factorId);
+    } finally {
+      setMfaLoading(false);
+    }
+  };
+
+  const handleCopyInviteLink = async (link: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedInviteId(key);
+      window.setTimeout(() => setCopiedInviteId((prev) => (prev === key ? null : prev)), 2200);
+    } catch {
+      // Fallback ignored
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -251,16 +362,69 @@ export function SettingsPage() {
           </Surface>
 
           <Surface padding="lg" className="lg:col-span-5 space-y-4">
-            <h2 className="text-[17px] font-semibold text-ink-strong inline-flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-accent" />
-              <span>Segurança da sessão</span>
-            </h2>
-            <ToggleSwitch
-              checked={currentUser.twoFactorEnabled}
-              onChange={(v) => void toggleTwoFactor(v)}
-              label="Autenticação reforçada (2FA)"
-              description="Sinaliza exigência de verificação em duas etapas na sua conta Google vinculada."
-            />
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[17px] font-semibold text-ink-strong inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-accent" />
+                <span>Autenticação em 2 etapas (2FA)</span>
+              </h2>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
+                  mfaEnabled
+                    ? 'bg-status-success/15 text-status-success'
+                    : 'bg-white/[0.06] text-ink-secondary'
+                }`}
+              >
+                {mfaEnabled ? 'Ativo (TOTP)' : 'Desativado'}
+              </span>
+            </div>
+
+            <p className="text-[12.5px] text-ink-secondary leading-relaxed">
+              Proteja sua conta exigindo um código de 6 dígitos de aplicativo autenticador (Google Authenticator, 1Password, Authy) ao entrar.
+            </p>
+
+            {mfaEnabled ? (
+              <div className="space-y-2.5">
+                {mfaFactors
+                  .filter((f) => f.status === 'verified')
+                  .map((factor) => (
+                    <div
+                      key={factor.id}
+                      className="rounded-2xl bg-elevated/50 border border-white/[0.08] p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-ink-strong truncate">
+                          {factor.friendlyName}
+                        </p>
+                        <p className="text-[11.5px] text-ink-secondary">
+                          TOTP verificado
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        loading={mfaLoading}
+                        onClick={() => void handleDisableMfa(factor.id)}
+                        leftIcon={<ShieldOff className="w-3.5 h-3.5 text-status-danger" />}
+                      >
+                        Desativar
+                      </Button>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleOpenMfaSetup()}
+                  leftIcon={<KeyRound className="w-4 h-4" />}
+                >
+                  Ativar 2FA (QR Code)
+                </Button>
+              </div>
+            )}
+
             <div className="pt-3 border-t border-white/[0.06] text-[13px] space-y-1">
               <p className="text-ink-secondary">Perfil de acesso atual</p>
               <p className="font-semibold text-accent">{getRoleDisplayName(currentUser.role)}</p>
@@ -472,7 +636,7 @@ export function SettingsPage() {
                 <span>Equipe vinculada a {activeBrand.name}</span>
               </h2>
               <p className="text-[13px] text-ink-secondary mt-0.5">
-                Cadastre pessoas e membros com nome completo, e-mail e senha para acesso direto a {activeBrand.name}.
+                Gere links de convite por e-mail para liberar acesso com o perfil adequado em {activeBrand.name}.
               </p>
             </div>
             {canManageTeam && (
@@ -480,11 +644,12 @@ export function SettingsPage() {
                 size="sm"
                 onClick={() => {
                   setInvError(undefined);
+                  setGeneratedInviteLink(null);
                   setInviteOpen(true);
                 }}
                 leftIcon={<UserPlus className="w-4 h-4" />}
               >
-                Cadastrar membro
+                Convidar membro
               </Button>
             )}
           </div>
@@ -584,17 +749,146 @@ export function SettingsPage() {
         </Surface>
       )}
 
+      {canManageTeam && pendingInvites.length > 0 && (
+        <Surface className="p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-[14px] font-semibold text-ink-strong inline-flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-accent" />
+              <span>Convites pendentes ({pendingInvites.length})</span>
+            </h3>
+          </div>
+          <div className="divide-y divide-white/[0.06]">
+            {pendingInvites.map((inv) => {
+              const recentLink = recentInviteLinks[inv.id];
+              const isCopied = copiedInviteId === inv.id;
+              const isResending = resendingInviteId === inv.id;
+              const expiresDate = new Date(inv.expiresAt);
+              const isExpired = Number.isFinite(expiresDate.getTime()) && expiresDate.getTime() <= Date.now();
+              const formattedExpiry = Number.isFinite(expiresDate.getTime())
+                ? expiresDate.toLocaleDateString('pt-BR')
+                : '';
+
+              return (
+                <div
+                  key={inv.id}
+                  className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-medium text-ink-strong truncate">
+                      {inv.name} · <span className="text-ink-secondary font-normal">{inv.email}</span>
+                    </p>
+                    <p className="text-[12px] text-ink-secondary flex flex-wrap items-center gap-2">
+                      <span>
+                        {getRoleDisplayName(inv.role)} · {inv.roleLabel || 'Membro'}
+                      </span>
+                      {formattedExpiry && (
+                        <span
+                          className={
+                            isExpired ? 'text-status-danger font-medium' : 'text-ink-secondary'
+                          }
+                        >
+                          · {isExpired ? `Expirado em ${formattedExpiry}` : `Expira em ${formattedExpiry}`}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {recentLink && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void handleCopyInviteLink(recentLink, inv.id)}
+                        leftIcon={isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      >
+                        {isCopied ? 'Copiado' : 'Copiar link'}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={isResending}
+                      onClick={() => void handleResendInvite(inv)}
+                      leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                    >
+                      Reenviar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void revokeInvite(inv.id)}
+                      leftIcon={<Trash2 className="w-3.5 h-3.5 text-status-danger" />}
+                    >
+                      Revogar
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Surface>
+      )}
+
       <Modal
         open={inviteOpen}
         onClose={() => {
           setInviteOpen(false);
-          setInvPassword('');
+          setGeneratedInviteLink(null);
           setInvError(undefined);
         }}
-        title="Cadastrar pessoa ou membro"
-        subtitle={`Crie o acesso com nome completo, e-mail e senha para ${activeBrand.name}.`}
+        title="Convidar membro por link"
+        subtitle={`Gere um link de convite para ${activeBrand.name}. A pessoa cria ou usa a própria conta com o e-mail convidado.`}
         size="md"
       >
+        {generatedInviteLink ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-status-success/10 border border-status-success/25 p-4 space-y-2">
+              <p className="text-[13px] font-medium text-status-success">
+                {generatedInviteEmailSent
+                  ? 'Convite gerado e enviado por e-mail'
+                  : 'Link de convite gerado com sucesso'}
+              </p>
+              <p className="text-[12px] text-ink-secondary leading-relaxed">
+                {generatedInviteEmailSent
+                  ? 'Também disponibilizamos o link direto abaixo caso queira compartilhar manualmente (válido por 14 dias, uso único).'
+                  : 'Envie este link para a pessoa convidada (válido por 14 dias, uso único). Ao entrar ou criar conta com o e-mail convidado (inclusive com Google), o vínculo à marca será ativado automaticamente.'}
+              </p>
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  readOnly
+                  value={generatedInviteLink}
+                  className="flex-1 h-9 px-3 rounded-xl bg-canvas/60 border border-white/[0.1] text-[12px] text-ink-primary select-all"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleCopyInviteLink(generatedInviteLink, 'modal')}
+                  leftIcon={
+                    copiedInviteId === 'modal' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )
+                  }
+                >
+                  {copiedInviteId === 'modal' ? 'Copiado' : 'Copiar'}
+                </Button>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setGeneratedInviteLink(null);
+                  setInviteOpen(false);
+                }}
+              >
+                Concluir
+              </Button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={(e) => void handleInvite(e)} className="space-y-4">
           <TextInput
             label="Nome completo"
@@ -608,7 +902,7 @@ export function SettingsPage() {
           />
 
           <TextInput
-            label="E-mail de acesso"
+            label="E-mail do convidado"
             type="email"
             placeholder="mariana@empresa.com.br"
             value={invEmail}
@@ -618,91 +912,6 @@ export function SettingsPage() {
             }}
             required
           />
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="member-initial-password"
-                className="text-[13px] font-medium text-ink-primary"
-              >
-                Senha de acesso <span className="text-accent">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setInvPassword(generateSecurePassword(12));
-                  setShowInvPassword(true);
-                  if (invError) setInvError(undefined);
-                }}
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>Gerar senha forte</span>
-              </button>
-            </div>
-            <div className="relative">
-              <KeyRound className="w-4 h-4 text-ink-secondary absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="member-initial-password"
-                type={showInvPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                value={invPassword}
-                onChange={(e) => {
-                  setInvPassword(e.target.value);
-                  if (invError) setInvError(undefined);
-                }}
-                placeholder="Mínimo 6 caracteres"
-                className="w-full h-10 pl-10 pr-11 rounded-full bg-elevated border border-white/[0.08] hover:border-white/[0.16] focus:border-accent focus:outline-none text-[13px] text-ink-strong placeholder:text-ink-secondary/65 transition-colors"
-                required
-              />
-              <button
-                type="button"
-                aria-label={showInvPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                onClick={() => setShowInvPassword((prev) => !prev)}
-                className="w-8 h-8 rounded-full text-ink-secondary hover:text-ink-strong inline-flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
-              >
-                {showInvPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-            {invPassword.length > 0 ? (
-              <div className="flex items-center gap-2 pt-0.5">
-                <div className="flex-1 grid grid-cols-3 gap-1">
-                  <span
-                    className={`h-1 rounded-full ${
-                      memberPasswordStrength.level === 'weak'
-                        ? 'bg-status-danger'
-                        : memberPasswordStrength.level === 'medium'
-                          ? 'bg-status-warning'
-                          : 'bg-status-success'
-                    }`}
-                  />
-                  <span
-                    className={`h-1 rounded-full ${
-                      memberPasswordStrength.level === 'medium'
-                        ? 'bg-status-warning'
-                        : memberPasswordStrength.level === 'strong'
-                          ? 'bg-status-success'
-                          : 'bg-white/[0.08]'
-                    }`}
-                  />
-                  <span
-                    className={`h-1 rounded-full ${
-                      memberPasswordStrength.level === 'strong'
-                        ? 'bg-status-success'
-                        : 'bg-white/[0.08]'
-                    }`}
-                  />
-                </div>
-                <span className="text-[11px] font-medium text-ink-secondary">
-                  Força: {memberPasswordStrength.label}
-                </span>
-              </div>
-            ) : (
-              <p className="text-[11.5px] text-ink-secondary">
-                A pessoa poderá entrar imediatamente no portal usando este e-mail e senha.
-              </p>
-            )}
-          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select
@@ -758,20 +967,120 @@ export function SettingsPage() {
               size="sm"
               onClick={() => {
                 setInviteOpen(false);
-                setInvPassword('');
                 setInvError(undefined);
               }}
             >
               Cancelar
             </Button>
             <Button type="submit" size="sm" loading={inviting}>
-              Cadastrar e liberar acesso
+              Gerar link de convite
             </Button>
           </div>
         </form>
+        )}
       </Modal>
 
       <BrandFormModal open={newBrandOpen} onClose={() => setNewBrandOpen(false)} />
+
+      <Modal
+        open={mfaModalOpen}
+        onClose={() => {
+          setMfaModalOpen(false);
+          setMfaError(null);
+          setMfaCode('');
+        }}
+        title="Ativar autenticação em 2 etapas (2FA)"
+        subtitle="Escaneie o QR Code no aplicativo autenticador e informe o código de 6 dígitos para confirmar."
+        size="md"
+      >
+        <form onSubmit={(e) => void handleVerifyMfaSetup(e)} className="space-y-4">
+          {mfaLoading && !mfaQrCode ? (
+            <div className="py-8 text-center text-[13px] text-ink-secondary">
+              Gerando chave TOTP...
+            </div>
+          ) : (
+            <>
+              {mfaQrCode && (
+                <div className="flex flex-col items-center gap-3 p-4 rounded-2xl bg-white text-black">
+                  <img
+                    src={mfaQrCode}
+                    alt="QR Code para autenticação em duas etapas"
+                    className="w-44 h-44 object-contain"
+                  />
+                </div>
+              )}
+
+              {mfaSecret && (
+                <div className="rounded-2xl bg-surface border border-white/[0.08] p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-ink-secondary">Chave manual (se não puder escanear)</p>
+                    <p className="text-[12.5px] font-mono text-ink-strong truncate select-all">
+                      {mfaSecret}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(mfaSecret).then(() => {
+                        setSecretCopied(true);
+                        window.setTimeout(() => setSecretCopied(false), 2000);
+                      });
+                    }}
+                    leftIcon={secretCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  >
+                    {secretCopied ? 'Copiado' : 'Copiar'}
+                  </Button>
+                </div>
+              )}
+
+              {mfaQrCode && (
+                <TextInput
+                  label="Código de 6 dígitos"
+                  inputMode="numeric"
+                  maxLength={7}
+                  placeholder="000000"
+                  value={mfaCode}
+                  onChange={(e) => {
+                    setMfaCode(e.target.value);
+                    if (mfaError) setMfaError(null);
+                  }}
+                  required
+                />
+              )}
+            </>
+          )}
+
+          {mfaError && (
+            <div
+              role="alert"
+              className="rounded-2xl bg-status-danger/10 border border-status-danger/25 px-3.5 py-2.5 text-[12.5px] text-status-danger leading-relaxed"
+            >
+              {mfaError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setMfaModalOpen(false);
+                setMfaError(null);
+              }}
+            >
+              Cancelar
+            </Button>
+            {mfaQrCode && (
+              <Button type="submit" size="sm" loading={mfaLoading}>
+                Verificar e ativar
+              </Button>
+            )}
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

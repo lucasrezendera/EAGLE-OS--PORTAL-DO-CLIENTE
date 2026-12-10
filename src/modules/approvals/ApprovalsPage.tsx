@@ -42,13 +42,19 @@ function getFormatBadge(format: DeliverableFormat, slidesCount: number) {
 }
 
 export function ApprovalsPage() {
-  const { deliverables, counts } = useApprovalsModule();
+  const { deliverables, counts, setActiveDeliverableId, hasMore, loadingMore, loadMore } =
+    useApprovalsModule();
   const { focusedItemId, clearFocusedItem, navigateTo } = useNavigation();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ApprovalQueueFilter>('waiting_approval');
   const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveDeliverableId(selectedId);
+    return () => setActiveDeliverableId(null);
+  }, [selectedId, setActiveDeliverableId]);
 
   useEffect(() => {
     if (focusedItemId && deliverables.some((d) => d.id === focusedItemId)) {
@@ -283,6 +289,19 @@ export function ApprovalsPage() {
               <span className="text-ink-on-accent/65">Prontas para publicar</span>
               <span className="font-medium">Abrir arquivos</span>
             </div>
+          </button>
+        </div>
+      )}
+
+      {hasMore && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={loadMore}
+            className="h-9 px-5 rounded-full bg-surface hover:bg-elevated border border-white/[0.08] text-[13px] font-medium text-ink-secondary hover:text-ink-strong transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {loadingMore ? 'Carregando...' : 'Carregar mais entregas'}
           </button>
         </div>
       )}

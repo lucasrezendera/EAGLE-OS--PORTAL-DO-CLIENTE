@@ -7,7 +7,7 @@ export interface ApprovalConfirmModalProps {
   open: boolean;
   onClose: () => void;
   deliverable: Deliverable;
-  onConfirm: (note?: string) => void;
+  onConfirm: (note?: string) => Promise<{ ok: boolean } | void> | void;
 }
 
 export function ApprovalConfirmModal({
@@ -17,11 +17,20 @@ export function ApprovalConfirmModal({
   onConfirm,
 }: ApprovalConfirmModalProps) {
   const [note, setNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleConfirm = () => {
-    onConfirm(note.trim() || undefined);
-    setNote('');
-    onClose();
+  const handleConfirm = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await onConfirm(note.trim() || undefined);
+      if (!res || res.ok) {
+        setNote('');
+        onClose();
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -33,15 +42,16 @@ export function ApprovalConfirmModal({
       size="sm"
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={submitting}>
             Cancelar
           </Button>
           <Button
             size="sm"
             onClick={handleConfirm}
+            disabled={submitting}
             leftIcon={<CheckCircle2 className="w-4 h-4" />}
           >
-            Confirmar aprovação
+            {submitting ? 'Registrando...' : 'Confirmar aprovação'}
           </Button>
         </>
       }

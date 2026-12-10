@@ -224,14 +224,19 @@ export function ResultsEditorModal({
 
         {/* KPIs */}
         <div className="space-y-3 p-4 rounded-2xl bg-elevated/50 border border-white/[0.06]">
-          <p className="text-[12px] font-semibold uppercase tracking-wider text-accent">
-            Indicadores principais
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] font-semibold uppercase tracking-wider text-accent">
+              Indicadores principais
+            </p>
+            <span className="text-[11px] text-ink-secondary">
+              Edição manual (integrações Meta/Google/GA4/IG não conectadas)
+            </span>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <TextInput label="Leads qualificados" value={leadsVal} onChange={(e) => setLeadsVal(e.target.value)} />
             <TextInput label="Meta de leads" value={leadsTarget} onChange={(e) => setLeadsTarget(e.target.value)} />
             <TextInput label="Variação leads (%)" value={leadsDelta} onChange={(e) => setLeadsDelta(e.target.value)} />
-            <TextInput label="Alcance orgânico" value={reachVal} onChange={(e) => setReachVal(e.target.value)} />
+            <TextInput label="Alcance total" value={reachVal} onChange={(e) => setReachVal(e.target.value)} />
             <TextInput label="Variação alcance (%)" value={reachDelta} onChange={(e) => setReachDelta(e.target.value)} />
             <TextInput label="Investimento mídia (R$)" value={investVal} onChange={(e) => setInvestVal(e.target.value)} />
             <TextInput label="ROAS (x)" value={roasVal} onChange={(e) => setRoasVal(e.target.value)} />
@@ -311,7 +316,7 @@ export function ResultsEditorModal({
                 }
               />
               <TextInput
-                label="Alcance org."
+                label="Alcance total"
                 value={String(pt.organicReach)}
                 onChange={(e) =>
                   setTimeline((prev) =>

@@ -30,9 +30,10 @@ export function ContextInspector({
   onSelectSlide,
   onSeekVideo,
 }: ContextInspectorProps) {
-  const previousDecisions = (deliverable.decisionHistory ?? []).filter(
-    (item) => item.versionNumber !== deliverable.currentVersion,
+  const sortedDecisions = [...(deliverable.decisionHistory ?? [])].sort((a, b) =>
+    (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''),
   );
+  const approvedCount = deliverable.approvers.filter((ap) => ap.status === 'approved').length;
 
   return (
     <Surface padding="md" className="space-y-4">
@@ -94,9 +95,16 @@ export function ContextInspector({
       {activeTab === 'approvers' && (
         <div className="space-y-4">
           <div className="space-y-2.5">
-            <p className="text-[12px] text-ink-secondary">
-              Aprovadores da versão vigente (v{deliverable.currentVersion})
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] text-ink-secondary">
+                Aprovadores da versão vigente (v{deliverable.currentVersion})
+              </p>
+              {deliverable.approvers.length > 0 && (
+                <span className="text-[11px] font-medium text-ink-secondary tabular-nums">
+                  {approvedCount}/{deliverable.approvers.length} concluíram
+                </span>
+              )}
+            </div>
             {deliverable.approvers.map((ap) => (
               <div key={ap.userId} className="p-3 rounded-2xl bg-elevated/70 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -121,30 +129,43 @@ export function ContextInspector({
             ))}
           </div>
 
-          {previousDecisions.length > 0 && (
-            <div className="pt-3 border-t border-white/[0.06] space-y-2">
-              <p className="text-[12px] text-ink-secondary">Decisões preservadas de versões anteriores</p>
-              {previousDecisions.map((entry, idx) => (
+          <div className="pt-3 border-t border-white/[0.06] space-y-2">
+            <p className="text-[12px] text-ink-secondary">Histórico auditável de decisões</p>
+            {sortedDecisions.length === 0 ? (
+              <p className="text-[12.5px] text-ink-secondary/80 py-2">
+                Nenhuma decisão registrada ainda para este material.
+              </p>
+            ) : (
+              sortedDecisions.map((entry, idx) => (
                 <div
-                  key={`${entry.userId}-${entry.versionNumber}-${idx}`}
+                  key={`${entry.userId}-${entry.versionNumber ?? 0}-${entry.decidedAt ?? idx}-${idx}`}
                   className="p-3 rounded-2xl bg-canvas border border-white/[0.06] space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-semibold text-ink-strong">
-                      {entry.userName} · v{entry.versionNumber}
-                    </span>
+                    <div className="min-w-0">
+                      <span className="text-[12px] font-semibold text-ink-strong">
+                        {entry.userName}
+                      </span>
+                      {entry.roleLabel && (
+                        <span className="text-[11px] text-ink-secondary"> · {entry.roleLabel}</span>
+                      )}
+                      <span className="text-[11px] text-ink-secondary">
+                        {' '}
+                        · v{entry.versionNumber ?? deliverable.currentVersion}
+                      </span>
+                    </div>
                     <StatusIndicator descriptor={getApproverDecisionDescriptor(entry.status)} />
                   </div>
-                  {entry.note && <p className="text-[12px] text-ink-secondary">{entry.note}</p>}
+                  {entry.note && <p className="text-[12px] text-ink-primary">{entry.note}</p>}
                   {entry.decidedAt && (
                     <p className="text-[11px] text-ink-secondary/80">
                       {formatDateTime(entry.decidedAt)}
                     </p>
                   )}
                 </div>
-              ))}
-            </div>
-          )}
+              ))
+            )}
+          </div>
         </div>
       )}
 

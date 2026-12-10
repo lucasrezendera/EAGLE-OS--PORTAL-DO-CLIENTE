@@ -7,8 +7,7 @@ export type NavSection =
   | 'conversations'
   | 'financial'
   | 'files'
-  | 'settings'
-  | 'catalog';
+  | 'settings';
 
 export type UserRole = 'admin' | 'approver' | 'financial' | 'viewer';
 
@@ -143,6 +142,9 @@ export interface MediaSlide {
   id: string;
   label: string;
   imageUrl?: string;
+  mimeType?: string;
+  storagePath?: string;
+  thumbnailStoragePath?: string;
   captionOverlay?: string;
   aspect: '4:3' | '3:4' | '16:9';
 }
@@ -279,7 +281,12 @@ export interface BrandResults {
   periodLabel: string;
   kpis: {
     qualifiedLeads: { value: number; delta: number; target: number };
-    organicReach: { value: number; delta: number };
+    organicReach: {
+      value: number;
+      delta: number;
+      paidReach?: number;
+      paidReachSource?: 'instagram' | 'meta_ads_instagram';
+    };
     paidInvestment: { value: number; delta: number; roas: number };
     avgCpl: { value: number; delta: number };
   };
@@ -373,7 +380,9 @@ export type InvoiceStatus =
   | 'upcoming'
   | 'overdue'
   | 'awaiting_confirmation'
-  | 'paid';
+  | 'paid'
+  | 'refunded'
+  | 'disputed';
 
 export interface InvoiceRecord {
   id: string;
@@ -388,6 +397,8 @@ export interface InvoiceRecord {
   dueDate: string;
   paidAt?: string;
   status: InvoiceStatus;
+  needsReview?: boolean;
+  reviewReason?: string;
   paymentMethods: {
     pixCode: string;
     boletoLine: string;
@@ -397,12 +408,33 @@ export interface InvoiceRecord {
     fileName: string;
     uploadedAt: string;
     verified: boolean;
+    storagePath?: string;
+    mimeType?: string;
+    sizeBytes?: number;
+    notes?: string;
   };
   fiscalNote?: {
     number: string;
     issuedAt: string;
     accessKey: string;
     status: 'issued' | 'pending_payment';
+    pdfStoragePath?: string;
+    pdfFileName?: string;
+    xmlStoragePath?: string;
+    xmlFileName?: string;
+  };
+  paymentGateway?: {
+    provider: string;
+    externalId?: string;
+    method?: string;
+    status?: string;
+    amount?: number;
+    currency?: string;
+    idempotencyKey?: string;
+    boletoUrl?: string;
+    pixQrCode?: string;
+    checkoutUrl?: string;
+    updatedAt?: string;
   };
 }
 
@@ -415,6 +447,9 @@ export interface ContractDocument {
   validUntil: string;
   monthlyValue: number;
   fileSizeBytes: number;
+  fileName?: string;
+  mimeType?: string;
+  storagePath?: string;
 }
 
 export interface AssetFile {
@@ -432,6 +467,12 @@ export interface AssetFile {
   approvedBy?: string;
   period: string;
   previewUrl?: string;
+  downloadUrl?: string;
+  storagePath?: string;
+  thumbnailStoragePath?: string;
+  mimeType?: string;
+  uploadedBy?: string;
+  createdAt?: string;
   previousVersions?: { version: string; updatedAt: string; note: string }[];
 }
 

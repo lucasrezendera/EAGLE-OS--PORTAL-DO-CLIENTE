@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, Building2, LogOut } from 'lucide-react';
-import { Button, EagleMark, TextInput } from '../../shared/ui';
+import { Button, EagleLogo, TextInput } from '../../shared/ui';
 import { useSession } from '../../app/providers';
 import { ThemeToggle } from '../../app/layout/ThemeToggle';
 
@@ -38,12 +38,7 @@ export function BrandOnboardingScreen() {
   return (
     <div className="min-h-screen bg-canvas text-ink-primary flex flex-col">
       <header className="w-full max-w-5xl mx-auto px-6 py-5 flex items-center justify-between">
-        <div className="inline-flex items-center gap-2">
-          <EagleMark size={22} />
-          <span className="text-[17px] font-semibold tracking-tight text-ink-strong lowercase">
-            eagle
-          </span>
-        </div>
+        <EagleLogo size={24} />
         <div className="flex items-center gap-3">
           <ThemeToggle />
           <Button

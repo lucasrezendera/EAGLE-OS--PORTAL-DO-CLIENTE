@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_DELIVERABLES, DEMO_USERS } from '../../demo/demoData';
+import { TEST_DELIVERABLES as DEMO_DELIVERABLES, TEST_USERS as DEMO_USERS } from '../../shared/testing/portalFixtures';
 import {
   approveDeliverableRule,
   countDeliverablesByActionState,
@@ -130,4 +130,93 @@ test('viewer role cannot approve or request adjustments', () => {
     timestamp: '2026-12-06T12:00:00Z',
   });
   assert.equal(adjRes.ok, false);
+});
+
+test('multi-approver quorum keeps status waiting_approval until all required approvers approve', () => {
+  const deliverable = structuredClone(DEMO_DELIVERABLES[0]);
+  const rafael = DEMO_USERS[1]; // approver
+  const helena = DEMO_USERS[0]; // admin (approver)
+
+  // Reset both approvers to pending on v2
+  deliverable.status = 'waiting_approval';
+  deliverable.approvers = [
+    {
+      userId: rafael.id,
+      userName: rafael.name,
+      roleLabel: rafael.roleLabel,
+      status: 'pending',
+    },
+    {
+      userId: helena.id,
+      userName: helena.name,
+      roleLabel: helena.roleLabel,
+      status: 'pending',
+    },
+  ];
+
+  // First approver approves -> partial approval
+  const first = approveDeliverableRule({
+    deliverable,
+    actor: rafael,
+    activeBrandId: 'brand-vertice',
+    expectedVersion: 2,
+    note: 'Texto validado.',
+    timestamp: '2026-12-06T12:00:00Z',
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.fullyApproved, false);
+  assert.equal(first.updated?.status, 'waiting_approval');
+
+  // Second approver approves -> full approval
+  const second = approveDeliverableRule({
+    deliverable: first.updated!,
+    actor: helena,
+    activeBrandId: 'brand-vertice',
+    expectedVersion: 2,
+    note: 'Aprovado final.',
+    timestamp: '2026-12-06T12:05:00Z',
+  });
+  assert.equal(second.ok, true);
+  assert.equal(second.fullyApproved, true);
+  assert.equal(second.updated?.status, 'approved');
+  assert.ok(second.updated?.approvers.every((ap) => ap.status === 'approved'));
+});
+
+test('requestAdjustmentRule enforces minimum feedback length and updates approvers + decisionHistory', () => {
+  const deliverable = structuredClone(DEMO_DELIVERABLES[0]);
+  const helena = DEMO_USERS[0];
+
+  const tooShort = requestAdjustmentRule({
+    deliverable,
+    actor: helena,
+    activeBrandId: 'brand-vertice',
+    expectedVersion: 2,
+    feedbackText: 'curto',
+    timestamp: '2026-12-06T12:10:00Z',
+  });
+  assert.equal(tooShort.ok, false);
+  assert.match(tooShort.error ?? '', /10 caracteres/i);
+
+  const valid = requestAdjustmentRule({
+    deliverable,
+    actor: helena,
+    activeBrandId: 'brand-vertice',
+    expectedVersion: 2,
+    feedbackText: 'Ajustar espaçamento do logo no rodapé da lâmina.',
+    timestamp: '2026-12-06T12:15:00Z',
+    slideIndex: 0,
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.updated?.status, 'adjustment_requested');
+  const helenaEntry = valid.updated?.approvers.find((ap) => ap.userId === helena.id);
+  assert.equal(helenaEntry?.status, 'adjustment_requested');
+  assert.ok(
+    valid.updated?.decisionHistory.some(
+      (d) =>
+        d.userId === helena.id &&
+        d.versionNumber === 2 &&
+        d.status === 'adjustment_requested' &&
+        d.note === 'Ajustar espaçamento do logo no rodapé da lâmina.',
+    ),
+  );
 });

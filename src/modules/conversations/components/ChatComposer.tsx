@@ -15,7 +15,12 @@ import {
 import type { MessageReplyRef } from '../../../shared/types/domain';
 import { formatDurationSeconds, formatFileSize } from '../../../shared/formatters';
 import { Avatar } from '../../../shared/ui';
-import { compressImageToDataUrl } from '../../../app/firebase/mediaUtils';
+import {
+  ALL_ALLOWED_MEDIA_ACCEPT,
+  validateStorageFile,
+} from '../../../app/supabase/mediaUtils';
+import { uploadBrandFile } from '../../../app/supabase/storageService';
+import { useSession } from '../../../app/providers';
 import type { SendMessageAttachment } from '../rules';
 
 export interface MentionCandidate {
@@ -79,7 +84,10 @@ export function ChatComposer({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
 
+  const { activeBrand, currentUser } = useSession();
   const [pendingAttachment, setPendingAttachment] = useState<SendMessageAttachment | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [popover, setPopover] = useState<'none' | 'mentions' | 'templates' | 'emoji'>('none');
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -144,26 +152,26 @@ export function ChatComposer({
     textareaRef.current?.focus();
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const isImage = file.type.startsWith('image/');
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    let previewUrl: string | undefined;
-    if (isImage) {
-      try {
-        previewUrl = await compressImageToDataUrl(file);
-      } catch {
-        previewUrl = undefined;
-      }
+    const validation = validateStorageFile(file);
+    if (!validation.valid) {
+      setAttachmentError(validation.message);
+      return;
     }
+    setAttachmentError(null);
+    const isImage = validation.kind === 'image';
+    const isPdf = validation.kind === 'pdf';
+    const previewUrl = isImage ? URL.createObjectURL(file) : undefined;
+    setPendingFile(file);
     setPendingAttachment({
       name: file.name,
       type: isImage ? 'image' : isPdf ? 'pdf' : 'file',
       size: formatFileSize(file.size),
       previewUrl,
     });
-    e.target.value = '';
     textareaRef.current?.focus();
   };
 
@@ -171,17 +179,37 @@ export function ChatComposer({
     if (sending) return;
     if (!value.trim() && !pendingAttachment) return;
     setSending(true);
+    setAttachmentError(null);
     try {
+      let finalAttachment = pendingAttachment ?? undefined;
+      if (pendingFile && pendingAttachment) {
+        const uploaded = await uploadBrandFile({
+          brandId: activeBrand.id,
+          file: pendingFile,
+          scope: 'attachments',
+          uploadedBy: currentUser.id,
+        });
+        if (pendingAttachment.previewUrl?.startsWith('blob:')) {
+          URL.revokeObjectURL(pendingAttachment.previewUrl);
+        }
+        finalAttachment = {
+          ...pendingAttachment,
+          previewUrl: uploaded.downloadUrl,
+        };
+      }
       const res = await onSend({
         text: value,
-        attachment: pendingAttachment ?? undefined,
+        attachment: finalAttachment,
         replyTo: replyTo ?? undefined,
       });
       if (res.ok) {
         setPendingAttachment(null);
+        setPendingFile(null);
         setPopover('none');
         onClearReply();
       }
+    } catch (err) {
+      setAttachmentError(err instanceof Error ? err.message : 'Erro ao enviar anexo.');
     } finally {
       setSending(false);
     }
@@ -438,7 +466,13 @@ export function ChatComposer({
           </div>
           <button
             type="button"
-            onClick={() => setPendingAttachment(null)}
+            onClick={() => {
+              if (pendingAttachment.previewUrl?.startsWith('blob:')) {
+                URL.revokeObjectURL(pendingAttachment.previewUrl);
+              }
+              setPendingAttachment(null);
+              setPendingFile(null);
+            }}
             aria-label="Remover anexo"
             className="w-6 h-6 rounded-full hover:bg-elevated inline-flex items-center justify-center text-ink-secondary hover:text-ink-strong cursor-pointer"
           >
@@ -451,10 +485,26 @@ export function ChatComposer({
       <input
         ref={fileInputRef}
         type="file"
+        accept={ALL_ALLOWED_MEDIA_ACCEPT}
         onChange={handleFileChange}
         className="hidden"
         aria-hidden="true"
       />
+
+      {/* Attachment error notice */}
+      {attachmentError && (
+        <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-status-danger/10 text-status-danger text-[12px]">
+          <span>{attachmentError}</span>
+          <button
+            type="button"
+            onClick={() => setAttachmentError(null)}
+            aria-label="Fechar aviso"
+            className="hover:opacity-75 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Mic error notice */}
       {micError && (

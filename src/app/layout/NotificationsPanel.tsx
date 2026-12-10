@@ -93,8 +93,15 @@ const CATEGORY_META: Record<
 
 function PanelContent({ onClose }: { onClose: () => void }) {
   const { navigateTo } = useNavigation();
-  const { notifications, unreadCount, markNotificationRead, markAllNotificationsRead } =
-    useNotificationsModule();
+  const {
+    notifications,
+    unreadCount,
+    hasMore,
+    loadingMore,
+    loadMore,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useNotificationsModule();
   const { deliverables } = useApprovalsModule();
   const { projects } = useProjectsModule();
   const { invoices } = useFinancialModule();
@@ -439,6 +446,19 @@ function PanelContent({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="space-y-2.5">{groups.earlier.map(renderCard)}</div>
               </section>
+            )}
+
+            {hasMore && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={loadMore}
+                  className="h-8 px-4 rounded-full bg-elevated hover:bg-canvas border border-white/[0.08] text-[12px] font-medium text-ink-secondary hover:text-ink-strong transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  {loadingMore ? 'Carregando...' : 'Carregar anteriores'}
+                </button>
+              </div>
             )}
           </>
         )}

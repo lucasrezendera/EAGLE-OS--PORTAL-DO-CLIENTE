@@ -1,10 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { ConversationLaunchDraft, NavSection } from '../../shared/types/domain';
 import {
   loadLayoutMode,
   saveLayoutMode,
   type LayoutMode,
 } from '../navigation/layoutMode';
+import { buildRoutePath, parseRoutePath } from '../navigation/routes';
 import {
   applyThemeToDocument,
   loadThemeMode,
@@ -34,8 +36,9 @@ function getBrowserStorage() {
 }
 
 export function NavigationProvider({ children }: { children: React.ReactNode }) {
-  const [activeSection, setActiveSection] = useState<NavSection>('overview');
-  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [consumedFocusPath, setConsumedFocusPath] = useState<string | null>(null);
   const [conversationLaunchDraft, setConversationLaunchDraft] =
     useState<ConversationLaunchDraft | null>(null);
   const [layoutMode, setLayoutModeState] = useState<LayoutMode>(() =>
@@ -45,26 +48,37 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
     loadThemeMode(getBrowserStorage()),
   );
 
+  const parsedRoute = useMemo(() => parseRoutePath(location.pathname), [location.pathname]);
+  const activeSection = parsedRoute.section;
+  const focusedItemId =
+    consumedFocusPath === location.pathname ? null : parsedRoute.itemId;
+
   useEffect(() => {
     applyThemeToDocument(themeMode);
   }, [themeMode]);
 
-  const navigateTo = useCallback((section: NavSection, itemId?: string | null) => {
-    setActiveSection(section);
-    setFocusedItemId(itemId ?? null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const navigateTo = useCallback(
+    (section: NavSection, itemId?: string | null) => {
+      setConsumedFocusPath(null);
+      navigate(buildRoutePath(section, itemId));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [navigate],
+  );
 
   const clearFocusedItem = useCallback(() => {
-    setFocusedItemId(null);
-  }, []);
+    setConsumedFocusPath(location.pathname);
+  }, [location.pathname]);
 
-  const openNewConversationWithContext = useCallback((draft: ConversationLaunchDraft) => {
-    setConversationLaunchDraft(draft);
-    setFocusedItemId(null);
-    setActiveSection('conversations');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const openNewConversationWithContext = useCallback(
+    (draft: ConversationLaunchDraft) => {
+      setConversationLaunchDraft(draft);
+      setConsumedFocusPath(null);
+      navigate(buildRoutePath('conversations'));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [navigate],
+  );
 
   const clearConversationLaunchDraft = useCallback(() => {
     setConversationLaunchDraft(null);

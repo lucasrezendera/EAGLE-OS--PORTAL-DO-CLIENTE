@@ -23,6 +23,7 @@ import type {
   MessageReplyRef,
 } from '../../shared/types/domain';
 import { formatDateCompact } from '../../shared/formatters';
+import { downloadAssetFromUrl } from '../../app/supabase/mediaUtils';
 import { copyTextToClipboard } from '../../shared/utils/clipboard';
 import { buildScopedDraftKey, clearDraft, loadDraft, saveDraft } from '../../shared/utils/drafts';
 import { Avatar, EmptyState, Select } from '../../shared/ui';
@@ -79,6 +80,9 @@ export function ConversationsPage() {
     conversations,
     availableParticipants,
     setActiveConversationId,
+    hasOlderMessages,
+    loadingOlderMessages,
+    loadOlderMessages,
     sendMessage,
     deleteMessage,
     createRequest,
@@ -183,7 +187,7 @@ export function ConversationsPage() {
     [conversations, visibleThreads, selectedId],
   );
 
-  // Subscribe to real-time Firestore messages subcollection for the active thread
+  // Subscribe to real-time messages for the active thread
   useEffect(() => {
     setActiveConversationId(activeThread?.id ?? null);
   }, [activeThread?.id, setActiveConversationId]);
@@ -350,6 +354,10 @@ export function ConversationsPage() {
   const handleDownloadAttachment = useCallback(
     (message: ConversationMessage) => {
       if (!message.attachmentName) return;
+      if (message.attachmentPreviewUrl) {
+        void downloadAssetFromUrl(message.attachmentPreviewUrl, message.attachmentName);
+        return;
+      }
       exportDocument(
         message.attachmentName,
         [
@@ -731,6 +739,18 @@ export function ConversationsPage() {
           {/* Full-Bleed Scrollable Message Timeline */}
           <div ref={timelineScrollRef} className="relative flex-1 overflow-y-auto px-4 sm:px-7 py-5">
             <div className="max-w-[920px] mx-auto pb-2">
+              {hasOlderMessages(activeThread.id) && (
+                <div className="flex justify-center mb-4">
+                  <button
+                    type="button"
+                    disabled={loadingOlderMessages}
+                    onClick={() => loadOlderMessages(activeThread.id)}
+                    className="h-8 px-4 rounded-full bg-surface hover:bg-elevated border border-white/[0.08] text-[12px] font-medium text-ink-secondary hover:text-ink-strong transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {loadingOlderMessages ? 'Carregando...' : 'Carregar mensagens anteriores'}
+                  </button>
+                </div>
+              )}
               {dayGroups.map((group) => (
                 <div key={group.dayKey} className="mb-4 last:mb-0">
                   {/* Day Divider */}

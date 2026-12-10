@@ -17,6 +17,7 @@ import {
 import type { AssetFile, Project } from '../../shared/types/domain';
 import { formatDateCompact, formatDateFull } from '../../shared/formatters';
 import { Avatar, SegmentedControl, StatusIndicator, Surface } from '../../shared/ui';
+import { downloadAssetFromUrl } from '../../app/supabase/mediaUtils';
 import {
   useApprovalsModule,
   useCalendarModule,
@@ -94,6 +95,11 @@ export function ProjectDetailPage({
   );
 
   const handleDownloadFile = (file: AssetFile) => {
+    const fileUrl = file.downloadUrl ?? file.previewUrl;
+    if (fileUrl) {
+      void downloadAssetFromUrl(fileUrl, file.name);
+      return;
+    }
     exportDocument(
       `${file.name.replace(/\W+/g, '_')}.txt`,
       [

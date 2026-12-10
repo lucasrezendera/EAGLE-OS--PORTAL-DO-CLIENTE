@@ -20,7 +20,7 @@ export function computeFinancialSummary(invoices: InvoiceRecord[]): FinancialSum
     if (inv.status === 'paid') {
       paidCount += 1;
       paidTotal += inv.amount;
-    } else {
+    } else if (inv.status !== 'refunded' && inv.status !== 'disputed') {
       openTotal += inv.amount;
       if (inv.status === 'overdue') overdueCount += 1;
       if (inv.status === 'awaiting_confirmation') awaitingConfirmationCount += 1;
@@ -42,12 +42,20 @@ export function uploadReceiptRule({
   actor,
   activeBrandId,
   timestamp,
+  storagePath,
+  mimeType,
+  sizeBytes,
+  notes,
 }: {
   invoice: InvoiceRecord;
   fileName: string;
   actor: ClientUser;
   activeBrandId: string;
   timestamp: string;
+  storagePath?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  notes?: string;
 }): { ok: boolean; error?: string; updated?: InvoiceRecord } {
   const perm = assertPermission(
     actor.role,
@@ -72,6 +80,10 @@ export function uploadReceiptRule({
         fileName,
         uploadedAt: timestamp,
         verified: false,
+        ...(storagePath ? { storagePath } : {}),
+        ...(mimeType ? { mimeType } : {}),
+        ...(sizeBytes !== undefined ? { sizeBytes } : {}),
+        ...(notes?.trim() ? { notes: notes.trim() } : {}),
       },
     },
   };

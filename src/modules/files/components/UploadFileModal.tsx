@@ -1,9 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { UploadCloud, X } from 'lucide-react';
+import { FileText, Film, UploadCloud, X } from 'lucide-react';
 import type { AssetFile, Project } from '../../../shared/types/domain';
 import { formatFileSize } from '../../../shared/formatters';
-import { Button, Modal, Select, TextInput } from '../../../shared/ui';
-import { compressImageToDataUrl } from '../../../app/firebase/mediaUtils';
+import { Button, Modal, ProgressBar, Select, TextInput } from '../../../shared/ui';
+import {
+  ALL_ALLOWED_MEDIA_ACCEPT,
+  formatMediaLimitsHint,
+  validateStorageFile,
+  type MediaKind,
+} from '../../../app/supabase/mediaUtils';
+import {
+  isUploadCancelledError,
+  uploadBrandFile,
+} from '../../../app/supabase/storageService';
+import { useSession } from '../../../app/providers';
 
 export interface UploadFileModalProps {
   open: boolean;
@@ -17,6 +27,10 @@ export interface UploadFileModalProps {
     sizeBytes: number;
     version?: string;
     previewUrl?: string;
+    downloadUrl?: string;
+    storagePath?: string;
+    thumbnailStoragePath?: string;
+    mimeType?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -27,13 +41,18 @@ export function UploadFileModal({
   onClose,
   onSubmit,
 }: UploadFileModalProps) {
+  const { activeBrand, currentUser } = useSession();
   const inputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<AssetFile['category']>('Marca');
   const [projectId, setProjectId] = useState('');
   const [version, setVersion] = useState('v1');
   const [sizeBytes, setSizeBytes] = useState(0);
-  const [previewUrl, setPreviewUrl] = useState<string | undefined>();
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedKind, setSelectedKind] = useState<MediaKind | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | undefined>();
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
 
@@ -44,52 +63,128 @@ export function UploadFileModal({
     setProjectId(projects[0]?.id ?? '');
     setVersion('v1');
     setSizeBytes(0);
-    setPreviewUrl(undefined);
+    setSelectedFile(null);
+    setSelectedKind(null);
+    setLocalPreviewUrl(undefined);
+    setUploadProgress(null);
     setError(undefined);
   }, [open, projects]);
 
-  const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
+
+  const handleCancelOrClose = () => {
+    if (submitting) {
+      abortControllerRef.current?.abort();
+      return;
+    }
+    onClose();
+  };
+
+  const clearSelectedFile = () => {
+    if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(localPreviewUrl);
+    }
+    setSelectedFile(null);
+    setSelectedKind(null);
+    setLocalPreviewUrl(undefined);
+    setSizeBytes(0);
+    setUploadProgress(null);
+  };
+
+  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    const validation = validateStorageFile(file);
+    if (!validation.valid) {
+      setError(validation.message);
+      return;
+    }
+
+    if (localPreviewUrl && localPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(localPreviewUrl);
+    }
+
+    setError(undefined);
+    setSelectedFile(file);
+    setSelectedKind(validation.kind);
     setName(file.name);
     setSizeBytes(file.size);
-    setError(undefined);
-    if (file.type.startsWith('image/')) {
-      try {
-        const compressed = await compressImageToDataUrl(file);
-        setPreviewUrl(compressed);
-      } catch {
-        setPreviewUrl(undefined);
-      }
+
+    if (validation.kind === 'image' || validation.kind === 'video') {
+      setLocalPreviewUrl(URL.createObjectURL(file));
     } else {
-      setPreviewUrl(undefined);
+      setLocalPreviewUrl(undefined);
     }
-    e.target.value = '';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    if (!name.trim()) {
-      setError('Selecione um arquivo ou informe o nome do documento.');
+    if (!selectedFile) {
+      setError('Selecione um arquivo válido para enviar.');
       return;
     }
+    if (!name.trim()) {
+      setError('Informe o nome do documento.');
+      return;
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setSubmitting(true);
+    setError(undefined);
+    setUploadProgress(0);
+
     try {
+      const uploaded = await uploadBrandFile({
+        brandId: activeBrand.id,
+        file: selectedFile,
+        scope: 'files',
+        uploadedBy: currentUser.id,
+        signal: controller.signal,
+        onProgress: setUploadProgress,
+      });
+
       const res = await onSubmit({
         name: name.trim(),
         category,
         projectId: projectId || undefined,
-        sizeBytes: sizeBytes || 128_000,
+        sizeBytes: uploaded.sizeBytes,
         version: version.trim() || 'v1',
-        previewUrl,
+        // Keep base64/data URL only for offline demo mode (no storagePath)
+        previewUrl: uploaded.storagePath
+          ? undefined
+          : uploaded.kind === 'image'
+            ? uploaded.downloadUrl
+            : undefined,
+        downloadUrl: uploaded.storagePath ? undefined : uploaded.downloadUrl,
+        storagePath: uploaded.storagePath,
+        thumbnailStoragePath: uploaded.thumbnailStoragePath,
+        mimeType: uploaded.contentType,
       });
       if (!res.ok) {
         setError(res.error ?? 'Erro ao salvar arquivo.');
         return;
       }
       onClose();
+    } catch (err) {
+      if (isUploadCancelledError(err)) {
+        setError('Envio cancelado.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Erro ao enviar arquivo.');
+      }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setSubmitting(false);
     }
   };
@@ -97,7 +192,7 @@ export function UploadFileModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleCancelOrClose}
       title="Enviar arquivo ao acervo"
       subtitle={`Repositório oficial de ${brandName}`}
       size="md"
@@ -106,19 +201,39 @@ export function UploadFileModal({
         <input
           ref={inputRef}
           type="file"
-          onChange={(e) => void handleFilePick(e)}
+          accept={ALL_ALLOWED_MEDIA_ACCEPT}
+          onChange={handleFilePick}
           className="hidden"
           aria-hidden="true"
         />
 
-        {previewUrl ? (
+        {selectedFile ? (
           <div className="relative rounded-2xl overflow-hidden border border-white/[0.1] bg-canvas">
-            <img src={previewUrl} alt={name} className="w-full h-44 object-cover" />
+            {selectedKind === 'image' && localPreviewUrl ? (
+              <img src={localPreviewUrl} alt={name} className="w-full h-44 object-cover" />
+            ) : selectedKind === 'video' && localPreviewUrl ? (
+              <video src={localPreviewUrl} controls muted className="w-full h-44 object-cover bg-black" />
+            ) : (
+              <div className="p-5 flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full bg-accent/14 text-accent inline-flex items-center justify-center shrink-0">
+                  {selectedKind === 'video' ? (
+                    <Film className="w-5 h-5" />
+                  ) : (
+                    <FileText className="w-5 h-5" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1 pr-8">
+                  <p className="text-[13.5px] font-medium text-ink-strong truncate">{selectedFile.name}</p>
+                  <p className="text-[12px] text-ink-secondary">{formatFileSize(sizeBytes)}</p>
+                </div>
+              </div>
+            )}
             <button
               type="button"
-              onClick={() => setPreviewUrl(undefined)}
-              aria-label="Remover prévia"
-              className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/70 text-white inline-flex items-center justify-center cursor-pointer"
+              onClick={clearSelectedFile}
+              disabled={submitting}
+              aria-label="Remover arquivo selecionado"
+              className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/70 text-white inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
             >
               <X className="w-4 h-4" />
             </button>
@@ -133,12 +248,20 @@ export function UploadFileModal({
               <UploadCloud className="w-5 h-5" />
             </span>
             <span className="text-[13.5px] font-medium text-ink-strong">
-              {name ? `${name} (${formatFileSize(sizeBytes)})` : 'Selecionar arquivo do computador'}
+              Selecionar arquivo do computador
             </span>
             <span className="text-[12px] text-ink-secondary">
-              Imagens (PNG, JPG, WebP) recebem prévia visual; PDFs e docs ficam indexados no acervo.
+              {formatMediaLimitsHint()}
             </span>
           </button>
+        )}
+
+        {uploadProgress !== null && submitting && (
+          <ProgressBar
+            value={uploadProgress}
+            label="Enviando arquivo..."
+            showValue
+          />
         )}
 
         <TextInput
@@ -181,11 +304,11 @@ export function UploadFileModal({
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Cancelar
+          <Button variant="ghost" size="sm" onClick={handleCancelOrClose}>
+            {submitting ? 'Cancelar envio' : 'Cancelar'}
           </Button>
           <Button type="submit" size="sm" loading={submitting}>
-            Salvar arquivo
+            Enviar e salvar
           </Button>
         </div>
       </form>

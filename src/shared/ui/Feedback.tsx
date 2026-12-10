@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, FlaskConical, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ShieldAlert } from 'lucide-react';
 import { Button } from './Button';
 
 export interface EmptyStateProps {
@@ -79,29 +79,6 @@ export function RestrictedNotice({
         <p className="text-[13px] font-semibold text-ink-strong">{title}</p>
         <p className="text-[13px] text-ink-secondary mt-0.5 leading-relaxed">{description}</p>
       </div>
-    </div>
-  );
-}
-
-export function DemoNoticeBadge({
-  label = 'Modo demonstração',
-  detail,
-  className = '',
-}: {
-  label?: string;
-  detail?: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`inline-flex items-start gap-2 text-[12px] text-ink-secondary leading-snug ${className}`}
-      title={detail}
-    >
-      <FlaskConical className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
-      <span>
-        <strong className="font-medium text-ink-primary">{label}</strong>
-        {detail && <span className="text-ink-secondary"> · {detail}</span>}
-      </span>
     </div>
   );
 }

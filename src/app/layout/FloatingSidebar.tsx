@@ -4,7 +4,7 @@ import {
   PanelLeftOpen,
   Settings,
 } from 'lucide-react';
-import { EagleMark } from '../../shared/ui';
+import { EagleLogo } from '../../shared/ui';
 import { PRIMARY_NAV_ITEMS } from '../navigation/navConfig';
 import { useApprovalsModule, useNavigation } from '../providers';
 import { BrandSwitcher } from './BrandSwitcher';
@@ -43,12 +43,7 @@ export function FloatingSidebar({
             aria-label="Ir para Visão geral"
             className="inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-accent rounded-lg cursor-pointer"
           >
-            <EagleMark size={22} />
-            {!collapsed && (
-              <span className="text-[17px] font-semibold tracking-tight text-ink-strong lowercase">
-                eagle
-              </span>
-            )}
+            <EagleLogo size={24} showWordmark={!collapsed} />
           </button>
 
           <button

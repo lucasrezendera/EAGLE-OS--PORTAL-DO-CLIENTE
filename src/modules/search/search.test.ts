@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialDemoState } from '../../demo/demoData';
+import { createTestPortalState as createInitialDemoState } from '../../shared/testing/portalFixtures';
 import { searchPortalRecords } from './rules';
 
 test('global search hides invoices, NFS-e, and contracts from roles without view_financial', () => {

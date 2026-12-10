@@ -1,4 +1,4 @@
-export { EagleMark } from './EagleMark';
+export { EagleLogo, EagleMark, EagleWordmark } from './EagleMark';
 export { Button, IconButton } from './Button';
 export type { ButtonProps, ButtonSize, ButtonVariant, IconButtonProps } from './Button';
 export { FieldWrapper } from './FieldWrapper';
@@ -32,7 +32,6 @@ export type { StatusDescriptor, StatusIndicatorProps, StatusTone } from './Statu
 export { MediaFrame } from './MediaFrame';
 export type { MediaFrameProps } from './MediaFrame';
 export {
-  DemoNoticeBadge,
   EmptyState,
   ErrorBanner,
   RestrictedNotice,

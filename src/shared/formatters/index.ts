@@ -48,12 +48,14 @@ export function formatDateCompact(isoDate: string): string {
 
 export function formatDateFull(isoDate: string): string {
   if (!isoDate) return 'Indisponível';
-  const date = new Date(isoDate.length === 10 ? `${isoDate}T12:00:00` : isoDate);
+  const hasTime = isoDate.length > 10;
+  const date = new Date(hasTime ? isoDate : `${isoDate}T12:00:00-03:00`);
   if (Number.isNaN(date.getTime())) return isoDate;
   return new Intl.DateTimeFormat('pt-BR', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
+    timeZone: 'America/Sao_Paulo',
   })
     .format(date)
     .replace('.', '');

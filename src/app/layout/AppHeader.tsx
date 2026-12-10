@@ -1,5 +1,5 @@
 import { Bell, HelpCircle, Menu, Search } from 'lucide-react';
-import { EagleMark } from '../../shared/ui';
+import { EagleLogo } from '../../shared/ui';
 import { PRIMARY_NAV_ITEMS } from '../navigation/navConfig';
 import { useNavigation, useNotificationsModule } from '../providers';
 import { BrandSwitcher } from './BrandSwitcher';
@@ -54,10 +54,7 @@ export function AppHeader({
               onClick={() => navigateTo('overview')}
               className="inline-flex items-center gap-2 shrink-0 focus-visible:outline-2 focus-visible:outline-accent rounded-lg cursor-pointer"
             >
-              <EagleMark size={22} />
-              <span className="text-[17px] font-semibold tracking-tight text-ink-strong lowercase">
-                eagle
-              </span>
+              <EagleLogo size={24} />
             </button>
 
             <span className="hidden sm:block h-4 w-px bg-white/[0.12]" aria-hidden="true" />

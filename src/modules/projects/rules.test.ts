@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialDemoState } from '../../demo';
+import { createTestPortalState as createInitialDemoState } from '../../shared/testing/portalFixtures';
 import { computeProjectSummary, markRequirementSentRule } from './rules';
 
 test('computeProjectSummary accurately counts completed stages, client requirements, and waiting deliverables', () => {

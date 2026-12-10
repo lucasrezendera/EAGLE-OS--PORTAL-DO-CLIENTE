@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_CALENDAR, DEMO_USERS } from '../../demo/demoData';
+import { TEST_CALENDAR as DEMO_CALENDAR, TEST_USERS as DEMO_USERS } from '../../shared/testing/portalFixtures';
 import {
   buildCalendarMonth,
   buildCurrentWeekDates,
